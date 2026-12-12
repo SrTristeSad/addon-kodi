@@ -9,6 +9,7 @@ const EnvironmentSim = preload("res://scripts/environment.gd")
 const Habitat = preload("res://scripts/habitat.gd")
 const Robots = preload("res://scripts/robots.gd")
 const Medicine = preload("res://scripts/medicine.gd")
+const Trade = preload("res://scripts/trade.gd")
 const CELL = 4.0
 const RADIUS = 12
 const DAY = 24
@@ -26,10 +27,12 @@ const BUILD = {
 	"corridor": ["Corredor", 6, "space/corridor_cross.glb", Color("8aa9b5")],
 	"clinic": ["Hospital", 24, "space/hangar_roundGlass.glb", Color("e1e9e8")],
 	"robot_dock": ["Estação robótica", 22, "space/machine_generator.glb", Color("d3aa54")],
+	"landing_pad": ["Plataforma de pouso", 20, "space/platform_large.glb", Color("8198a6")],
 }
 var habitat = Habitat.new()
 var robots = Robots.new()
 var medicine = Medicine.new()
+var trade = Trade.new()
 var robot_assemble_button: Button
 var robot_rescue_button: Button
 var labor = Labor.new()
@@ -88,6 +91,7 @@ func _ready():
 	habitat.attach(self)
 	robots.attach(self)
 	medicine.attach(self)
+	trade.attach(self)
 	labor.attach(self)
 	environment.attach(self)
 	technology.attach(self)
@@ -461,7 +465,7 @@ func simulate_hour():
 	environment.advance_weather()
 	var daylight = hour % DAY >= 6 and hour % DAY < 18
 	power = roundi((count_kind("solar") * (12 if daylight else 5) + count_kind("solar_array") * (26 if daylight else 9)) * environment.solar_factor()) + 3
-	demand = count_kind("water") * 2 + count_kind("oxygen") * 2 + count_kind("farm") * 3 + count_kind("mine") * 2 + count_kind("lab") * 3 + count_kind("workshop") * 4 + count_kind("robot_dock") * 3 + count_kind("clinic") * 3
+	demand = count_kind("water") * 2 + count_kind("oxygen") * 2 + count_kind("farm") * 3 + count_kind("mine") * 2 + count_kind("lab") * 3 + count_kind("workshop") * 4 + count_kind("robot_dock") * 3 + count_kind("clinic") * 3 + count_kind("landing_pad")
 	var efficiency = minf(1.0, float(power) / maxf(1.0, demand))
 	# The pressurized network has a small maintenance loss; breathing and
 	# refills are accounted per person in EnvironmentSim.
@@ -493,6 +497,7 @@ func simulate_hour():
 	robots.tick(efficiency)
 	population.tick()
 	ecology.tick()
+	trade.tick()
 	refresh_ui()
 	if autosave_enabled and hour % DAY == 0:
 		save_game("auto", false)
@@ -610,6 +615,11 @@ func setup_ui():
 	research_button.pressed.connect(technology.open_window)
 	details.add_child(research_button)
 	technology.create_ui(root)
+	var trade_button = Button.new()
+	trade_button.text = "Comércio espacial"
+	trade_button.pressed.connect(trade.open_window)
+	details.add_child(trade_button)
+	trade.create_ui(root)
 	family_window = AcceptDialog.new()
 	family_window.title = "Famílias da colônia"
 	family_window.min_size = Vector2i(560, 400)
@@ -768,10 +778,12 @@ func refresh_ui():
 		return
 	stock_label.text = "Metal %d | Comida %d | Água %d | O2 %d | Comp. %d | Kits %d" % [int(stocks.metal), int(stocks.food), int(stocks.water), int(stocks.oxygen), int(stocks.components), int(stocks.medicine)]
 	technology.refresh_ui()
+	trade.refresh_ui()
 	status_label.text = "DIA %02d  /  %02d:00  /  %sx\nPopulação: %d / %d\nEnergia: %d / %d\nConstruções: %d | Fauna: %d\nOperadores no posto: %d\nEntregas: %d M / %d C / %d A\nNascimentos: %d | Óbitos: %d\nGestações: %d\nSemente: %d" % [int(hour / DAY) + 1, hour % DAY, str(speed), units.size(), count_kind("home") * 6, power, demand, buildings.size(), fauna.size(), labor.staffed_count(), int(labor.delivered.metal), int(labor.delivered.food), int(labor.delivered.water), population.births, population.deaths, population.pregnancies(), seed_value]
 	status_label.text += "\nFlutuantes: %d (%d dom.) | Pred.: %d\nFauna: +%d / -%d | Ovos: %d" % [ecology.count_species("grazer"), ecology.count_species("grazer", true), ecology.count_species("predator"), ecology.births, ecology.deaths, ecology.eggs_collected]
 	status_label.text += "\nRobôs: %d / %d" % [robots.actors.size(), count_kind("robot_dock") * 2]
 	status_label.text += "\nPacientes potenciais: %d" % medicine.demand()
+	status_label.text += "\n" + trade.status()
 	status_label.text += "\n" + environment.describe()
 	inspect_label.text = "\nSelecione um colono, construção ou animal."
 	job_picker.disabled = true
@@ -797,6 +809,9 @@ func refresh_ui():
 		if Labor.JOBS.has(b.kind):
 			text += "\nOperador reservado: %d / 1" % staff
 			text += "\nProduz com trabalho e energia."
+		if b.kind == "landing_pad":
+			text += "\n" + trade.status()
+			text += "\nAbra Comércio espacial para negociar."
 		if b.kind == "clinic":
 			text += "\nLeitos reservados: %d / %d\nKits médicos: %.1f" % [labor.reserved(selected_site, "treat"), Medicine.CAPACITY, stocks.medicine]
 		if b.kind == "robot_dock":

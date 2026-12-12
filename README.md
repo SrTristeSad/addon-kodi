@@ -1,4 +1,4 @@
-# Genesis Colony — protótipo 0.10
+# Genesis Colony — protótipo 0.11
 
 Nome provisório. Jogo offline de gerenciamento de uma colônia espacial em 3D. Projeto Godot 4.3+ (GDScript, renderizador Compatibility), pensado para PC. Não requer servidor ou dependências de terceiros.
 
@@ -16,7 +16,7 @@ Se clonou a branch, coloque os três ZIPs originais em uma pasta: `kenney_mini-c
 python import_assets.py caminho/para/os/zips
 ```
 
-O script extrai somente os 29 modelos usados/reservados pelo protótipo, textura e licenças. Os assets ficam em `assets/`, ignorado pelo Git. Sem eles, o projeto tenta usar formas geométricas provisórias; recomenda-se o pacote completo para testar a arte.
+O script extrai somente os 30 modelos usados/reservados pelo protótipo, textura e licenças. Os assets ficam em `assets/`, ignorado pelo Git. Sem eles, o projeto tenta usar formas geométricas provisórias; recomenda-se o pacote completo para testar a arte.
 
 ## Controles
 
@@ -116,3 +116,12 @@ A Engenharia industrial libera uma estação robótica (22 metal), com capacidad
 - Teste adicional: `godot --headless --path . --script tests/medicine_smoke.gd`.
 
 O hospital reutiliza o modelo de estufa, com interior provisório. Doenças não são contagiosas; consultas não simulam procedimentos reais nem garantem parto seguro. O balanceamento e a aparência precisam de teste.
+
+
+## 0.11 — Comércio espacial
+
+- Construa uma plataforma de pouso (20 metal, 1 demanda de energia). O primeiro mercador pode chegar a partir da hora 24; fica 12 horas, depois retorna em 48 horas. Tempestade ou ausência de acesso adiam o pouso. A nave usa o modelo CC0 de carga da Kenney, pousado no novo modelo de plataforma.
+- Abra **Comércio espacial**. Créditos iniciais: 120. Compre ou venda lotes de 5 metal/comida/água/oxigênio ou de 1 componente/kit médico. Preços variam por visita e a nave tem estoque e demanda finitos. As transações são locais e não exigem conexão.
+- Recrute adultos por 35 créditos cada, se houver vaga (incluindo gestações) e reservas de 30 unidades de comida, água e oxigênio. Novos colonos são integrados à genealogia como fundadores, não como nascimentos.
+- Salvamento v7 guarda créditos, cotações, estoque mercante, passageiros, horários e plataforma; a migração de v6 preserva as condições médicas e inicializa apenas o comércio.
+- Os nove testes da versão 0.10 passaram no GitHub Actions (run 48983731487). O novo teste `trade_smoke.gd` verifica os limites da negociação, recrutamento, recuperação de partidas e partida da nave. A nave aparece/desaparece sem animação de pouso; transferência de recursos é instantânea, e os valores são provisórios.
