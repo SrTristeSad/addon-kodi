@@ -2,7 +2,7 @@ extends RefCounted
 ## Local, versioned saves. Variant serialization preserves integer IDs and vectors.
 ## Only plain data is serialized; scene nodes and object deserialization are excluded.
 const MAGIC = 0x47435331
-const VERSION = 10
+const VERSION = 11
 const MAX_BYTES = 32 * 1024 * 1024
 const NUMBER = -1
 const PATHS = {"manual": "user://genesis_manual.gcs", "auto": "user://genesis_auto.gcs"}
@@ -78,7 +78,7 @@ func snapshot() -> Dictionary:
 		"labor": {"delivered": colony.labor.delivered.duplicate(true), "oxygen_generated": colony.labor.oxygen_generated},
 		"ecology": {"next_id": colony.ecology.next_id, "births": colony.ecology.births, "deaths": colony.ecology.deaths,
 			"hunts": colony.ecology.hunts, "eggs_collected": colony.ecology.eggs_collected},
-		"camera": {"position": colony.camera_pivot.position, "yaw": colony.camera_pivot.rotation.y, "size": colony.camera.size},
+		"camera": colony.region_view.camera_state(),
 		"events": colony.events.duplicate(true), "autosave": colony.autosave_enabled}
 
 func is_number(value) -> bool:
@@ -125,7 +125,7 @@ func nonnegative(value: Dictionary) -> bool:
 	return true
 
 func upgrade_legacy(s):
-	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4, 5, 6, 7, 8, 9]:
+	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]:
 		return s
 	var migrated = s.duplicate(true)
 	if migrated.version == 1:
@@ -153,7 +153,8 @@ func upgrade_legacy(s):
 					colony.society.init_unit(u)
 				if migrated.version <= 8:
 					colony.defense.init_unit(u)
-	migrated.exploration = colony.exploration.fresh_state()
+	if migrated.version <= 9:
+		migrated.exploration = colony.exploration.fresh_state()
 	if migrated.version <= 3 and typeof(migrated.get("people")) == TYPE_ARRAY:
 		for u in migrated.people:
 			if typeof(u) == TYPE_DICTIONARY:
@@ -410,6 +411,7 @@ func restore(state: Dictionary) -> Dictionary:
 	if problem != "":
 		return failure(problem)
 	var s = state.duplicate(true)
+	colony.region_view.leave()
 	colony.speed = 0.0
 	colony.world.free()
 	colony.world = Node3D.new()

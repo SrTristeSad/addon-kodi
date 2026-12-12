@@ -1,4 +1,4 @@
-# Genesis Colony — protótipo 0.14
+# Genesis Colony — protótipo 0.15
 
 Nome provisório. Jogo offline de gerenciamento de uma colônia espacial em 3D. Projeto Godot 4.3+ (GDScript, renderizador Compatibility), pensado para PC. Não requer servidor ou dependências de terceiros.
 
@@ -157,3 +157,7 @@ Os doze testes da 0.13 passaram no GitHub Actions (run 48988173777).
 - Salvamento formato 10: rover, regiões, postos, missão, progresso e contadores; migração preserva equipamento e experiência dos guardas da 0.13.
 - Limite deliberado: regiões remotas são dados de simulação, não cenas 3D adicionais. Não há controle manual do veículo, animação de viagem, danos ao rover ou segunda base habitável. Temperaturas regionais são descritivas nesta etapa.
 - Teste adicional: `godot --headless --path . --script tests/exploration_smoke.gd`. A suíte passa a ter 13 testes; execução desta versão ainda pendente.
+
+## 0.15 — Regiões 3D e transporte seletivo
+
+Os treze testes da 0.14 passaram (GitHub Actions 48989325989). Após mapear uma região, clique em **Ver 3D**. As três cenas têm terreno e decoração distintos, gerados deterministicamente sem consumir o RNG da colônia. WASD, Q/E e zoom funcionam normalmente. Esc ou Voltar à colônia retorna à câmera original. A colônia continua simulando em segundo plano. O posto remoto aparece após a instalação; os marcadores representam até 20 recursos e desaparecem conforme a reserva diminui. O rover acompanha visualmente o progresso da missão, sem física ou navegação regional. No mapa e na cena, priorize metal ou água; a carga restante pode ser preenchida com o outro recurso. Salvamento formato 11 preserva o progresso da exploração anterior e a câmera da colônia, mesmo quando se salva observando uma região. O carregamento retorna à colônia. Não há ainda colonos residentes, construção livre nem ecossistemas próprios nas regiões. Novo teste `region_view_smoke.gd`; 14 testes previstos, execução pendente.

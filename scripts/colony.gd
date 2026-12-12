@@ -13,6 +13,7 @@ const Trade = preload("res://scripts/trade.gd")
 const Defense = preload("res://scripts/defense.gd")
 const Society = preload("res://scripts/society.gd")
 const Exploration = preload("res://scripts/exploration.gd")
+const RegionView = preload("res://scripts/region_view.gd")
 const CELL = 4.0
 const RADIUS = 12
 const DAY = 24
@@ -37,6 +38,7 @@ const BUILD = {
 	"landing_pad": ["Plataforma de pouso", 20, "space/platform_large.glb", Color("8198a6")],
 }
 var exploration = Exploration.new()
+var region_view = RegionView.new()
 var defense = Defense.new()
 var habitat = Habitat.new()
 var robots = Robots.new()
@@ -105,6 +107,7 @@ func _ready():
 	defense.attach(self)
 	trade.attach(self)
 	exploration.attach(self)
+	region_view.attach(self)
 	labor.attach(self)
 	environment.attach(self)
 	technology.attach(self)
@@ -702,6 +705,7 @@ func setup_ui():
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.modulate = Color("afc2d4")
 	column.add_child(hint)
+	region_view.create_ui(root, [info, log_panel, bottom])
 
 func save_game(slot: String = "manual", notify: bool = true) -> bool:
 	var result = save_store.save_slot(slot)
@@ -813,6 +817,7 @@ func refresh_ui():
 	society.refresh_ui()
 	trade.refresh_ui()
 	exploration.refresh_ui()
+	region_view.refresh()
 	status_label.text = "DIA %02d  /  %02d:00  /  %sx\nPopulação: %d / %d\nEnergia: %d / %d\nConstruções: %d | Fauna: %d\nOperadores no posto: %d\nEntregas: %d M / %d C / %d A\nNascimentos: %d | Óbitos: %d\nGestações: %d\nSemente: %d" % [int(hour / DAY) + 1, hour % DAY, str(speed), units.size(), count_kind("home") * 6, power, demand, buildings.size(), fauna.size(), labor.staffed_count(), int(labor.delivered.metal), int(labor.delivered.food), int(labor.delivered.water), population.births, population.deaths, population.pregnancies(), seed_value]
 	status_label.text += "\nFlutuantes: %d (%d dom.) | Pred.: %d\nFauna: +%d / -%d | Ovos: %d" % [ecology.count_species("grazer"), ecology.count_species("grazer", true), ecology.count_species("predator"), ecology.births, ecology.deaths, ecology.eggs_collected]
 	status_label.text += "\nRobôs: %d / %d" % [robots.actors.size(), count_kind("robot_dock") * 2]
@@ -919,6 +924,15 @@ func mouse_ground() -> Vector3:
 	return origin + direction * (-origin.y / direction.y)
 
 func _unhandled_input(event):
+	if region_view.active != "":
+		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+			region_view.leave()
+		if event is InputEventMouseButton and event.pressed:
+			if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+				camera.size = maxf(12, camera.size * 0.9)
+			elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				camera.size = minf(90, camera.size / 0.9)
+		return
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		if build_mode != "":
 			select_build(build_mode)
@@ -982,7 +996,8 @@ func _process(delta):
 		camera_pivot.rotation.y += delta
 	if Input.is_physical_key_pressed(KEY_E):
 		camera_pivot.rotation.y -= delta
-	cursor.visible = build_mode != ""
+	region_view.update_rover(delta)
+	cursor.visible = region_view.active == "" and build_mode != ""
 	if cursor.visible:
 		var p = cell_of(mouse_ground())
 		cursor.position = position_of(p) + Vector3(0, 0.08, 0)

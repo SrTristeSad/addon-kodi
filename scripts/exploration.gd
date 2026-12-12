@@ -1,13 +1,13 @@
 extends RefCounted
 ## Remote planetary operations: one mission, one staffed control station.
-## Remote regions are abstract finite reservoirs, not additional playable scenes.
+## Finite remote reservoirs, with a separate read-only 3D regional view.
 const NONE = Vector2i(999, 999)
 const REGIONS = {
 	"basalt": {"name": "Planície basáltica", "terrain": "Rochoso / -18°C", "hours": 6.0, "metal": 140, "water": 20},
 	"ice": {"name": "Vale glacial", "terrain": "Gelo / -52°C", "hours": 10.0, "metal": 40, "water": 160},
 	"crystal": {"name": "Cânion cristalino", "terrain": "Montanhoso / -30°C", "hours": 14.0, "metal": 220, "water": 10},
 }
-const MODES = {"survey": "Mapear", "outpost": "Instalar posto", "haul": "Transportar"}
+const MODES = {"survey": "Mapear", "outpost": "Instalar posto", "haul": "Priorizar metal", "haul_water": "Priorizar água"}
 const ROVER_METAL = 12.0
 const ROVER_COMPONENTS = 3.0
 var colony
@@ -63,7 +63,7 @@ func can_launch(id: String, mode: String) -> bool:
 		return false
 	if mode == "outpost" and (not r.surveyed or r.outpost):
 		return false
-	if mode == "haul" and (not r.outpost or r.metal + r.water <= 0):
+	if mode in ["haul", "haul_water"] and (not r.outpost or r.metal + r.water <= 0):
 		return false
 	var cost = costs(mode)
 	return colony.stocks.metal >= cost.metal and colony.stocks.components >= cost.components
@@ -103,9 +103,10 @@ func work(u: Dictionary, efficiency: float):
 		"outpost":
 			r.outpost = true
 			colony.message("Posto remoto instalado: " + name)
-		"haul":
-			var metal = mini(20, r.metal)
-			var water = mini(20 - metal, r.water)
+		"haul", "haul_water":
+			var water = mini(20, r.water) if mission.mode == "haul_water" else 0
+			var metal = mini(20 - water, r.metal)
+			water = mini(20 - metal, r.water)
 			r.metal -= metal
 			r.water -= water
 			# Rover cargo is delivered when the entire round trip is complete.
@@ -139,7 +140,7 @@ func valid_state(data: Dictionary, buildings: Dictionary) -> bool:
 	if typeof(m.get("progress")) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(m.progress)) or m.progress < 0 or m.progress >= duration(m.region, m.mode):
 		return false
 	var r: Dictionary = data.regions[m.region]
-	return (m.mode == "survey" and not r.surveyed) or (m.mode == "outpost" and r.surveyed and not r.outpost) or (m.mode == "haul" and r.outpost and r.metal + r.water > 0)
+	return (m.mode == "survey" and not r.surveyed) or (m.mode == "outpost" and r.surveyed and not r.outpost) or (m.mode in ["haul", "haul_water"] and r.outpost and r.metal + r.water > 0)
 
 func status() -> String:
 	if not state.rover:
@@ -152,7 +153,7 @@ func status() -> String:
 func create_ui(root: Control):
 	window = AcceptDialog.new()
 	window.title = "Mapa regional — expedições remotas"
-	window.min_size = Vector2i(690, 410)
+	window.min_size = Vector2i(820, 410)
 	root.add_child(window)
 	var box = VBoxContainer.new()
 	window.add_child(box)
@@ -175,9 +176,13 @@ func create_ui(root: Control):
 			button.pressed.connect(launch.bind(id, mode))
 			row.add_child(button)
 			buttons[mode] = button
-		rows[id] = {"info": info, "buttons": buttons}
+		var visit = Button.new()
+		visit.text = "Ver 3D"
+		visit.pressed.connect(colony.region_view.enter.bind(id))
+		row.add_child(visit)
+		rows[id] = {"info": info, "buttons": buttons, "visit": visit}
 	var note = Label.new()
-	note.text = "Mapear/transportar: 2 metal. Posto: 16 metal + 2 comp.\nAté 20 recursos por viagem. Operador humano, energia e tempo estável necessários."
+	note.text = "Mapear/transportar: 2 metal. Posto: 16 metal + 2 comp.\nAté 20 recursos por viagem, com prioridade escolhida. Operador, energia e tempo estável necessários."
 	box.add_child(note)
 
 func open_window():
@@ -193,6 +198,7 @@ func refresh_ui():
 		var r: Dictionary = state.regions[id]
 		var row: Dictionary = rows[id]
 		row.info.text = "%s\n%s" % [REGIONS[id].name, REGIONS[id].terrain]
+		row.visit.disabled = not r.surveyed
 		row.info.text += "\n" + ("Não mapeado" if not r.surveyed else "%d M / %d A%s" % [r.metal, r.water, " | Posto ativo" if r.outpost else ""])
 		for mode in MODES:
 			row.buttons[mode].disabled = not can_launch(id, mode)
