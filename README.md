@@ -218,3 +218,9 @@ Os 18 testes da versão 0.19 passaram (GitHub Actions 48995886014).
 - Formato de save 16: novas partidas têm relevo completo. Partidas anteriores preservam sua área jogável plana, com montanhas somente ao redor, evitando alterar posições, caminhos e módulos construídos. Não é necessário reiniciar para carregar uma partida antiga; para experimentar o relevo completo, inicie uma nova.
 - O terreno continua sendo uma grade lógica para navegação (não uma simulação física de inclinação). A velocidade horizontal e consumo de bateria são preservados. As regiões secundárias ainda usam o terreno anterior.
 - Teste `terrain_smoke.gd`: determinismo, planalto, bacia e elevação, restrições de construção, seleção, locomoção, conservação de RNG e migração.
+
+## 0.23 — Terraplanagem e caminhos
+
+No menu de construção, escolha **Terreno e caminhos**. O nivelamento custa 4 metais e coloca os nove pontos do terreno de uma célula no nível zero do planalto. O terreno real e a seleção do mouse passam a usar a nova altura. Células com objetos, atores ou caminhos na área de influência são protegidas; não há demolição automática. O caminho custa 2 metais, segue o relevo e continua transitável. Segmentos entre duas células pavimentadas aumentam em 30% a velocidade horizontal de humanos e robôs; a bateria dos robôs continua sendo debitada por distância. Remover um caminho é gratuito e não devolve metal. Edifícios não podem sobrepor caminhos. A seleção de rotas continua usando a navegação existente (ainda não otimiza pelo tempo de viagem). As operações são instantâneas, sem equipe de obra; rampas, pontes e veículos dirigíveis ainda não estão implementados.
+
+Salvamento versão 17: armazena as células niveladas e pavimentadas, reconstruindo o relevo a partir da semente antes de restaurar objetos e atores. Salvamentos anteriores recebem conjuntos vazios. `tests/landworks_smoke.gd` cobre custos, proteção de células, movimento, reconstrução e migração.

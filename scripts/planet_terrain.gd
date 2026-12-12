@@ -95,3 +95,12 @@ func pick(origin: Vector3, direction: Vector3) -> Vector3:
 	var flat = origin + direction * (-origin.y / direction.y)
 	flat.y = height_at(flat.x, flat.z)
 	return flat
+
+func flatten_cell(p: Vector2i, cell_size: float):
+	# All pads use datum zero: shared vertices commute during save reconstruction.
+	var center_x = roundi((p.x * cell_size + EDGE) / STEP)
+	var center_z = roundi((p.y * cell_size + EDGE) / STEP)
+	var half = roundi(cell_size * 0.5 / STEP)
+	for ix in range(center_x - half, center_x + half + 1):
+		for iz in range(center_z - half, center_z + half + 1):
+			values[ix * SIDE + iz] = 0.0

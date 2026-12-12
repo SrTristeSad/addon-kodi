@@ -18,6 +18,7 @@ const RegionView = preload("res://scripts/region_view.gd")
 const VisualActivity = preload("res://scripts/visual_activity.gd")
 const DetailVisual = preload("res://scripts/detail_visual.gd")
 const PlanetTerrain = preload("res://scripts/planet_terrain.gd")
+const Landworks = preload("res://scripts/landworks.gd")
 const CELL = 4.0
 const RADIUS = 12
 const DAY = 24
@@ -47,6 +48,8 @@ const BUILD = {
 	"landing_pad": ["Plataforma de pouso", 20, "space/platform_large.glb", Color("8198a6")],
 }
 var planet_terrain = PlanetTerrain.new()
+var landworks = Landworks.new()
+var land_buttons = {}
 var relief_enabled = true # Legacy saves retain their original flat playable terrain.
 var exploration = Exploration.new()
 var region_view = RegionView.new()
@@ -119,10 +122,12 @@ var build_category: OptionButton
 const BUILD_GROUPS = {
 	"Essenciais": ["home", "solar", "water", "oxygen", "farm", "mine"],
 	"Infraestrutura": ["corridor", "lab", "workshop", "solar_array", "school", "clinic"],
-	"Expansão e defesa": ["robot_dock", "guard_post", "turret", "expedition", "landing_pad"]
+	"Expansão e defesa": ["robot_dock", "guard_post", "turret", "expedition", "landing_pad"],
+	"Terreno e caminhos": ["grade", "road", "remove_road"]
 }
 
 func _ready():
+	landworks.attach(self)
 	habitat.attach(self)
 	activity.attach(self)
 	detail_visual.attach(self)
@@ -176,6 +181,7 @@ func _ready():
 	refresh_ui()
 
 func reset_grid():
+	landworks.reset()
 	grid = AStarGrid2D.new()
 	grid.region = Rect2i(-RADIUS, -RADIUS, RADIUS * 2 + 1, RADIUS * 2 + 1)
 	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
@@ -255,6 +261,41 @@ func generate_land(scatter: bool = true):
 	planet_terrain.generate(seed_value, relief_enabled)
 	var backdrop = primitive(Vector3(150, 0.5, 150), Color("76635f"), world)
 	backdrop.position.y = -4.0
+	landworks.apply_grades()
+	rebuild_ground()
+	var noise = FastNoiseLite.new()
+	noise.seed = seed_value
+	noise.frequency = 0.045
+	activity.create_weather()
+	for x in range(-RADIUS, RADIUS + 1):
+		for z in range(-RADIUS, RADIUS + 1):
+			var p = Vector2i(x, z)
+			if not scatter or maxi(absi(x), absi(z)) < 4 or p == Vector2i(4, 1):
+				continue
+			var chance = rng.randf()
+			if chance < 0.035:
+				place_deposit(p, rng.randi_range(55, 120))
+			elif chance < 0.07 + 0.06 * smoothstep(-0.35, 0.35, noise.get_noise_2d(x * CELL + 70.0, z * CELL - 110.0)):
+				var options = ROCKS if chance < 0.07 else FLORA
+				var pick = posmod(seed_value + x * 173 + z * 347, options.size())
+				place_decoration(p, options[pick], rng.randf_range(1.0, 2.8), rng.randf_range(0, TAU))
+	var ore = Vector2i(4, 1)
+	if scatter and not grid.is_point_solid(ore):
+		place_deposit(ore, 100)
+	# Scenic formations outside the buildable area do not alter pathfinding.
+	if DisplayServer.get_name() != "headless":
+		for i in range(14):
+			var angle = TAU * float(i) / 14.0
+			var radial = Vector3(cos(angle), 0, sin(angle))
+			var rock = make_model(ROCKS[posmod(seed_value + i, 5)], 6.0 + float(i % 4) * 2.0, Color("716b79"))
+			rock.position = radial * 57.0
+			rock.position.y = ground_height(rock.position.x, rock.position.z)
+			rock.rotation.y = angle
+
+func rebuild_ground():
+	var existing = world.get_node_or_null("ContinuousTerrain")
+	if existing != null:
+		existing.free()
 	var noise = FastNoiseLite.new()
 	noise.seed = seed_value
 	noise.frequency = 0.045
@@ -283,31 +324,6 @@ func generate_land(scatter: bool = true):
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	terrain.material_override = material
 	world.add_child(terrain)
-	activity.create_weather()
-	for x in range(-RADIUS, RADIUS + 1):
-		for z in range(-RADIUS, RADIUS + 1):
-			var p = Vector2i(x, z)
-			if not scatter or maxi(absi(x), absi(z)) < 4 or p == Vector2i(4, 1):
-				continue
-			var chance = rng.randf()
-			if chance < 0.035:
-				place_deposit(p, rng.randi_range(55, 120))
-			elif chance < 0.07 + 0.06 * smoothstep(-0.35, 0.35, noise.get_noise_2d(x * CELL + 70.0, z * CELL - 110.0)):
-				var options = ROCKS if chance < 0.07 else FLORA
-				var pick = posmod(seed_value + x * 173 + z * 347, options.size())
-				place_decoration(p, options[pick], rng.randf_range(1.0, 2.8), rng.randf_range(0, TAU))
-	var ore = Vector2i(4, 1)
-	if scatter and not grid.is_point_solid(ore):
-		place_deposit(ore, 100)
-	# Scenic formations outside the buildable area do not alter pathfinding.
-	if DisplayServer.get_name() != "headless":
-		for i in range(14):
-			var angle = TAU * float(i) / 14.0
-			var radial = Vector3(cos(angle), 0, sin(angle))
-			var rock = make_model(ROCKS[posmod(seed_value + i, 5)], 6.0 + float(i % 4) * 2.0, Color("716b79"))
-			rock.position = radial * 57.0
-			rock.position.y = ground_height(rock.position.x, rock.position.z)
-			rock.rotation.y = angle
 
 func place_deposit(p: Vector2i, amount: float):
 	var ore_models = ["space/rock_crystals.glb", "space/rock_crystalsLargeA.glb"]
@@ -406,6 +422,8 @@ func can_build(p: Vector2i, kind: String) -> bool:
 	return build_problem(p, kind).is_empty()
 
 func build_problem(p: Vector2i, kind: String) -> String:
+	if Landworks.TOOLS.has(kind):
+		return landworks.problem(p, kind)
 	if not BUILD.has(kind) or kind == "core":
 		return "Construção inválida."
 	if not technology.unlocked(kind):
@@ -416,7 +434,7 @@ func build_problem(p: Vector2i, kind: String) -> String:
 		return "Componentes insuficientes."
 	if not grid.region.has_point(p):
 		return "Fora do mapa."
-	if not free_cell(p) or ecology.plants.has(p):
+	if not free_cell(p) or ecology.plants.has(p) or landworks.roads.has(p):
 		return "Célula ocupada. Escolha um espaço livre."
 	if not planet_terrain.level_site(position_of(p), CELL):
 		return "Terreno inclinado. Escolha uma área nivelada."
@@ -453,6 +471,9 @@ func build_problem(p: Vector2i, kind: String) -> String:
 	return ""
 
 func place_building(p: Vector2i, kind: String, initial: bool = false):
+	if Landworks.TOOLS.has(kind):
+		landworks.execute(p, kind)
+		return
 	if not initial:
 		var problem = build_problem(p, kind)
 		if not problem.is_empty():
@@ -551,11 +572,16 @@ func walk_units(delta: float):
 				u.path.pop_front()
 				continue
 			u.node.rotation.y = lerp_angle(u.node.rotation.y, atan2(dir.x, dir.z), minf(delta * 8, 1))
-			var step = minf(remaining, distance)
+			var factor = landworks.segment_factor(u.path[0], dir)
+			var step = minf(remaining * factor, distance)
+			if robotic:
+				step = minf(step, u.battery / 0.45)
+				if step <= 0.0001:
+					break
 			var moved = u.node.position + dir.normalized() * step
 			moved.y = ground_height(moved.x, moved.z)
 			u.node.position = moved
-			remaining -= step
+			remaining -= step / factor
 			if robotic:
 				u.battery = maxf(0.0, u.battery - step * 0.45)
 			if step >= distance - 0.0001:
@@ -645,6 +671,8 @@ func show_build_category(index: int):
 	var groups = BUILD_GROUPS.values()
 	for kind in build_buttons:
 		build_buttons[kind].visible = kind in groups[index]
+	for kind in land_buttons:
+		land_buttons[kind].visible = kind in groups[index]
 	build_hint.text = "Escolha uma construção. Clique em uma célula livre."
 
 func center_camera():
@@ -876,6 +904,14 @@ func setup_ui():
 		b.pressed.connect(select_build.bind(kind))
 		build_bar.add_child(b)
 		build_buttons[kind] = b
+	for kind in Landworks.TOOLS:
+		var button = Button.new()
+		button.text = "%s\n%d metal" % Landworks.TOOLS[kind]
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.toggle_mode = true
+		button.pressed.connect(select_build.bind(kind))
+		build_bar.add_child(button)
+		land_buttons[kind] = button
 	show_build_category(0)
 	region_view.create_ui(root, [info, log_panel, bottom])
 
@@ -967,14 +1003,23 @@ func collect_selected():
 	ecology.collect(ecology.find_animal(selected_animal))
 	refresh_ui()
 
+func build_name(kind: String) -> String:
+	return Landworks.TOOLS[kind][0] if Landworks.TOOLS.has(kind) else BUILD[kind][0]
+
 func select_build(kind: String):
-	if build_mode != kind and (not technology.can_build(kind) or stocks.metal < BUILD[kind][1]):
-		return
+	if build_mode != kind:
+		if Landworks.TOOLS.has(kind):
+			if stocks.metal < Landworks.TOOLS[kind][1]:
+				return
+		elif not technology.can_build(kind) or stocks.metal < BUILD[kind][1]:
+			return
 	build_mode = "" if build_mode == kind else kind
 	for k in build_buttons:
 		build_buttons[k].set_pressed_no_signal(k == build_mode)
+	for k in land_buttons:
+		land_buttons[k].set_pressed_no_signal(k == build_mode)
 	if is_instance_valid(build_hint):
-		build_hint.text = "Escolha uma construção. Esc cancela." if build_mode.is_empty() else BUILD[build_mode][0] + ": escolha o local (Esc cancela)."
+		build_hint.text = "Escolha uma construção. Esc cancela." if build_mode.is_empty() else build_name(build_mode) + ": escolha o local (Esc cancela)."
 
 func message(value: String):
 	events.push_front(value)
@@ -988,6 +1033,10 @@ func refresh_ui():
 		return
 	stock_label.text = "Metal %d | Comida %d | Água %d | O2 %d | Comp. %d | Kits %d" % [int(stocks.metal), int(stocks.food), int(stocks.water), int(stocks.oxygen), int(stocks.components), int(stocks.medicine)]
 	technology.refresh_ui()
+	for kind in land_buttons:
+		land_buttons[kind].disabled = stocks.metal < Landworks.TOOLS[kind][1]
+		if land_buttons[kind].disabled and build_mode == kind:
+			select_build(kind)
 	society.refresh_ui()
 	trade.refresh_ui()
 	exploration.refresh_ui()
@@ -1001,6 +1050,7 @@ func refresh_ui():
 	status_label.text += "\n" + defense.status()
 	status_label.text += "\n" + trade.status()
 	status_label.text += "\n" + exploration.status()
+	status_label.text += "\nCaminhos: %d | Terreno nivelado: %d" % [landworks.roads.size(), landworks.graded.size()]
 	status_label.text += "\nMoradores regionais: %d" % settlements.residents.size()
 	status_label.text += "\n" + environment.describe()
 	if stocks.metal < BUILD["mine"][1]:
@@ -1191,7 +1241,7 @@ func _process(delta):
 				cursor.position.y = maxf(cursor.position.y, ground_height(p.x * CELL + dx, p.y * CELL + dz) + 0.08)
 		var problem = build_problem(p, build_mode)
 		cursor.material_override.albedo_color = Color(0.3, 1, 0.6, 0.4) if problem.is_empty() else Color(1, 0.25, 0.2, 0.45)
-		build_hint.text = BUILD[build_mode][0] + ": local válido" if problem.is_empty() else problem
+		build_hint.text = build_name(build_mode) + ": local válido" if problem.is_empty() else problem
 	if speed == 0 or (is_instance_valid(load_dialog) and load_dialog.visible):
 		return
 	advance_simulation(delta * speed)

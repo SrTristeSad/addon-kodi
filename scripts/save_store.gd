@@ -2,7 +2,7 @@ extends RefCounted
 ## Local, versioned saves. Variant serialization preserves integer IDs and vectors.
 ## Only plain data is serialized; scene nodes and object deserialization are excluded.
 const MAGIC = 0x47435331
-const VERSION = 16
+const VERSION = 17
 const MAX_BYTES = 32 * 1024 * 1024
 const NUMBER = -1
 const PATHS = {"manual": "user://genesis_manual.gcs", "auto": "user://genesis_auto.gcs"}
@@ -70,6 +70,7 @@ func snapshot() -> Dictionary:
 	return {"version": VERSION, "seed": colony.seed_value, "relief": colony.relief_enabled, "rng_state": colony.rng.state,
 		"hour": colony.hour, "clock": colony.clock, "next_id": colony.next_id,
 		"power": colony.power, "demand": colony.demand, "stocks": colony.stocks.duplicate(true),
+		"landworks": {"graded": colony.landworks.graded.duplicate(), "roads": colony.landworks.roads.duplicate()},
 		"terrain": colony.terrain_props.duplicate(true), "buildings": buildings, "deposits": deposits,
 		"technology": colony.technology.state.duplicate(true), "trade": colony.trade.state.duplicate(true), "exploration": colony.exploration.state.duplicate(true), "settlements": colony.settlements.state.duplicate(true),
 		"people": people, "plants": plants, "animals": animals, "robots": robots,
@@ -125,7 +126,7 @@ func nonnegative(value: Dictionary) -> bool:
 	return true
 
 func upgrade_legacy(s):
-	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]:
+	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]:
 		return s
 	var migrated = s.duplicate(true)
 	if migrated.version == 1:
@@ -183,6 +184,8 @@ func upgrade_legacy(s):
 						u.destination = site
 	if not migrated.has("relief"):
 		migrated.relief = false
+	if not migrated.has("landworks"):
+		migrated.landworks = {"graded": {}, "roads": {}}
 	migrated.version = VERSION
 	return migrated
 
@@ -193,11 +196,13 @@ func validate(s) -> String:
 		return "Versão de salvamento incompatível."
 	if not shape(s, {"seed": TYPE_INT, "relief": TYPE_BOOL, "rng_state": TYPE_INT, "hour": TYPE_INT, "clock": NUMBER,
 		"next_id": TYPE_INT, "power": NUMBER, "demand": NUMBER, "stocks": TYPE_DICTIONARY,
-		"terrain": TYPE_DICTIONARY, "buildings": TYPE_DICTIONARY, "deposits": TYPE_DICTIONARY,
+		"landworks": TYPE_DICTIONARY, "terrain": TYPE_DICTIONARY, "buildings": TYPE_DICTIONARY, "deposits": TYPE_DICTIONARY,
 		"people": TYPE_ARRAY, "plants": TYPE_DICTIONARY, "animals": TYPE_ARRAY, "robots": TYPE_ARRAY,
 		"population": TYPE_DICTIONARY, "labor": TYPE_DICTIONARY, "ecology": TYPE_DICTIONARY,
 		"camera": TYPE_DICTIONARY, "events": TYPE_ARRAY, "autosave": TYPE_BOOL, "technology": TYPE_DICTIONARY, "trade": TYPE_DICTIONARY, "exploration": TYPE_DICTIONARY, "settlements": TYPE_DICTIONARY}):
 		return "Dados da colônia incompletos."
+	if not colony.landworks.valid_state(s.landworks, s):
+		return "Infraestrutura de terreno inválida."
 	if s.hour < 0 or s.clock < 0 or s.clock >= 1.0 or s.next_id < 0 or s.power < 0 or s.demand < 0:
 		return "Relógio ou contadores inválidos."
 	if not shape(s.stocks, {"metal": NUMBER, "food": NUMBER, "water": NUMBER, "oxygen": NUMBER, "components": NUMBER, "medicine": NUMBER}) or not nonnegative(s.stocks):
@@ -468,7 +473,11 @@ func restore(state: Dictionary) -> Dictionary:
 	colony.ecology.deaths = s.ecology.deaths
 	colony.ecology.hunts = s.ecology.hunts
 	colony.ecology.eggs_collected = s.ecology.eggs_collected
+	colony.landworks.graded = s.landworks.graded
+	colony.landworks.roads = s.landworks.roads
 	colony.generate_land(false)
+	for p in colony.landworks.roads:
+		colony.landworks.add_road_visual(p)
 	for p in s.terrain:
 		var data = s.terrain[p]
 		colony.place_decoration(p, data.model, data.width, data.yaw)
