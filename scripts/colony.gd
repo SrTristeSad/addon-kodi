@@ -3,6 +3,7 @@ extends Node3D
 const Labor = preload("res://scripts/labor.gd")
 const Population = preload("res://scripts/population.gd")
 const Ecology = preload("res://scripts/ecology.gd")
+const SaveStore = preload("res://scripts/save_store.gd")
 const CELL = 4.0
 const RADIUS = 12
 const DAY = 24
@@ -21,6 +22,7 @@ var rng = RandomNumberGenerator.new()
 var grid = AStarGrid2D.new()
 var buildings = {}
 var deposits = {}
+var terrain_props = {} # Explicit static scenery, persisted independently of the RNG.
 var units = []
 var ecology = Ecology.new()
 var fauna = [] # Shared array owned by ecology, for speed and existing UI.
@@ -57,20 +59,25 @@ var inspect_label: Label
 var log_label: Label
 var build_buttons = {}
 var events = []
+var save_store = SaveStore.new()
+var autosave_enabled = true
+var load_dialog: ConfirmationDialog
+var pending_load = "manual"
+var pending_backup = false
+var game_menu: MenuButton
 
 func _ready():
 	labor.attach(self)
 	population.attach(self)
 	ecology.attach(self)
+	save_store.attach(self)
 	fauna = ecology.animals
 	rng.randomize()
 	seed_value = rng.randi()
 	rng.seed = seed_value
 	world = Node3D.new()
 	add_child(world)
-	grid.region = Rect2i(-RADIUS, -RADIUS, RADIUS * 2 + 1, RADIUS * 2 + 1)
-	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
-	grid.update()
+	reset_grid()
 	setup_view()
 	generate_land()
 	place_building(Vector2i(0, 0), "core", true)
@@ -79,12 +86,7 @@ func _ready():
 	place_building(Vector2i(0, -2), "water", true)
 	place_building(Vector2i(0, 2), "oxygen", true)
 	place_building(Vector2i(-2, 2), "farm", true)
-	var ship = make_model("space/craft_cargoA.glb", 3.5, Color("b9c9d1"))
-	ship.position = position_of(Vector2i(-3, -3))
-	grid.set_point_solid(Vector2i(-3, -3), true)
-	var rover = make_model("alien/Rover_1.gltf", 2.7, Color("cbb38b"))
-	rover.position = position_of(Vector2i(2, 2))
-	grid.set_point_solid(Vector2i(2, 2), true)
+	place_landing_vehicles()
 	for i in range(5):
 		spawn_human(Vector2i(i - 2, -1), i % 2 == 0, false, [])
 	ecology.seed_world()
@@ -92,9 +94,31 @@ func _ready():
 		labor.choose(u)
 	power = 15
 	demand = 7
+	# Do not let a newly launched empty colony overwrite the previous autosave.
+	var previous_save = save_store.has_slot("manual") or save_store.has_slot("auto")
+	if previous_save:
+		autosave_enabled = false
 	setup_ui()
 	message("A nave pousou. Cinco colonos, um novo mundo.")
+	if previous_save:
+		set_speed(0.0)
+		message("Partida existente: use o menu Partida para carregar. O autosave está desativado nesta nova colônia até ser habilitado.")
+	sync_daylight()
 	refresh_ui()
+
+func reset_grid():
+	grid = AStarGrid2D.new()
+	grid.region = Rect2i(-RADIUS, -RADIUS, RADIUS * 2 + 1, RADIUS * 2 + 1)
+	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
+	grid.update()
+
+func place_landing_vehicles():
+	var ship = make_model("space/craft_cargoA.glb", 3.5, Color("b9c9d1"))
+	ship.position = position_of(Vector2i(-3, -3))
+	grid.set_point_solid(Vector2i(-3, -3), true)
+	var rover = make_model("alien/Rover_1.gltf", 2.7, Color("cbb38b"))
+	rover.position = position_of(Vector2i(2, 2))
+	grid.set_point_solid(Vector2i(2, 2), true)
 
 func setup_view():
 	var env = WorldEnvironment.new()
@@ -145,7 +169,7 @@ func primitive(size: Vector3, color: Color, parent: Node3D) -> MeshInstance3D:
 	parent.add_child(m)
 	return m
 
-func generate_land():
+func generate_land(scatter: bool = true):
 	var ground = primitive(Vector3(104, 0.5, 104), Color("8d6657"), world)
 	ground.position.y = -0.27
 	var noise = FastNoiseLite.new()
@@ -166,20 +190,14 @@ func generate_land():
 			var n = (noise.get_noise_2d(x * CELL, z * CELL) + 1.0) * 0.5
 			mesh.set_instance_color(idx, Color("725248").lerp(Color("bb8b6e"), n))
 			idx += 1
-			if maxi(absi(x), absi(z)) < 4 or p == Vector2i(4, 1):
+			if not scatter or maxi(absi(x), absi(z)) < 4 or p == Vector2i(4, 1):
 				continue
 			var chance = rng.randf()
 			if chance < 0.035:
-				var model = make_model("space/rock_crystals.glb", 2.2, Color("91cee0"))
-				model.position = position_of(p)
-				deposits[p] = {"amount": rng.randi_range(55, 120), "node": model}
-				grid.set_point_solid(p, true)
+				place_deposit(p, rng.randi_range(55, 120))
 			elif chance < 0.09:
 				var path = "alien/Rock_1.gltf" if chance < 0.07 else "alien/Tree_Spiral_1.gltf"
-				var model = make_model(path, rng.randf_range(1.0, 2.8), Color("ae776e"))
-				model.position = position_of(p)
-				model.rotation.y = rng.randf_range(0, TAU)
-				grid.set_point_solid(p, true)
+				place_decoration(p, path, rng.randf_range(1.0, 2.8), rng.randf_range(0, TAU))
 	var terrain = MultiMeshInstance3D.new()
 	terrain.multimesh = mesh
 	var material = StandardMaterial3D.new()
@@ -189,11 +207,21 @@ func generate_land():
 	world.add_child(terrain)
 	# Guarantee a nearby ore deposit in every seed.
 	var ore = Vector2i(4, 1)
-	if not grid.is_point_solid(ore):
-		var model = make_model("space/rock_crystals.glb", 2.2, Color("91cee0"))
-		model.position = position_of(ore)
-		deposits[ore] = {"amount": 100, "node": model}
-		grid.set_point_solid(ore, true)
+	if scatter and not grid.is_point_solid(ore):
+		place_deposit(ore, 100)
+
+func place_deposit(p: Vector2i, amount: float):
+	var model = make_model("space/rock_crystals.glb", 2.2, Color("91cee0"))
+	model.position = position_of(p)
+	deposits[p] = {"amount": amount, "node": model}
+	grid.set_point_solid(p, true)
+
+func place_decoration(p: Vector2i, path: String, width: float, yaw: float):
+	var model = make_model(path, width, Color("ae776e"))
+	model.position = position_of(p)
+	model.rotation.y = yaw
+	terrain_props[p] = {"model": path, "width": width, "yaw": yaw}
+	grid.set_point_solid(p, true)
 
 func make_model(path: String, width: float, color: Color, human: bool = false) -> Node3D:
 	var holder = Node3D.new()
@@ -403,6 +431,8 @@ func simulate_hour():
 	population.tick()
 	ecology.tick()
 	refresh_ui()
+	if autosave_enabled and hour % DAY == 0:
+		save_game("auto", false)
 
 func setup_ui():
 	var canvas = CanvasLayer.new()
@@ -445,6 +475,25 @@ func setup_ui():
 		button.text = "II" if s == 0 else str(s) + "x"
 		button.pressed.connect(set_speed.bind(float(s)))
 		top_row.add_child(button)
+	game_menu = MenuButton.new()
+	game_menu.text = "Partida"
+	top_row.add_child(game_menu)
+	var menu = game_menu.get_popup()
+	menu.add_item("Salvar manualmente", 0)
+	menu.add_item("Carregar manual", 1)
+	menu.add_item("Carregar automático", 2)
+	menu.add_separator()
+	menu.add_item("Recuperar backup manual", 3)
+	menu.add_item("Recuperar backup automático", 4)
+	menu.add_check_item("Salvar automaticamente a cada dia", 5)
+	menu.set_item_checked(menu.get_item_index(5), autosave_enabled)
+	menu.id_pressed.connect(on_game_menu)
+	load_dialog = ConfirmationDialog.new()
+	load_dialog.title = "Carregar partida"
+	load_dialog.ok_button_text = "Carregar"
+	load_dialog.cancel_button_text = "Cancelar"
+	load_dialog.confirmed.connect(confirm_load_game)
+	root.add_child(load_dialog)
 	var info = PanelContainer.new()
 	root.add_child(info)
 	info.position = Vector2(12, 78)
@@ -525,6 +574,43 @@ func setup_ui():
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.modulate = Color("afc2d4")
 	column.add_child(hint)
+
+func save_game(slot: String = "manual", notify: bool = true) -> bool:
+	var result = save_store.save_slot(slot)
+	if not result.ok:
+		message("Falha ao salvar: " + result.error)
+	elif notify:
+		message("Partida salva no computador.")
+	return result.ok
+
+func load_game(slot: String = "manual", backup: bool = false) -> bool:
+	var result = save_store.load_slot(slot, backup)
+	if not result.ok:
+		message("Falha ao carregar: " + result.error)
+		return false
+	message("Partida carregada. Tempo pausado.")
+	return true
+
+func on_game_menu(id: int):
+	if id == 0:
+		save_game()
+	elif id == 5:
+		autosave_enabled = not autosave_enabled
+		var popup = game_menu.get_popup()
+		popup.set_item_checked(popup.get_item_index(5), autosave_enabled)
+	else:
+		pending_load = "auto" if id in [2, 4] else "manual"
+		pending_backup = id in [3, 4]
+		var label = "automática" if pending_load == "auto" else "manual"
+		load_dialog.dialog_text = "Carregar a partida %s%s?\nO progresso atual não salvo será descartado." % [label, " (backup anterior)" if pending_backup else ""]
+		load_dialog.popup_centered(Vector2i(470, 180))
+
+func confirm_load_game():
+	load_game(pending_load, pending_backup)
+
+func sync_daylight():
+	var daylight = sin(float(hour % DAY) / DAY * TAU - PI * 0.5) * 0.5 + 0.5
+	sun.light_energy = lerpf(0.25, 1.2, daylight)
 
 func open_family():
 	family_picker.clear()
@@ -710,8 +796,7 @@ func _process(delta):
 		var p = cell_of(mouse_ground())
 		cursor.position = position_of(p) + Vector3(0, 0.08, 0)
 		cursor.material_override.albedo_color = Color(0.3, 1, 0.6, 0.4) if can_build(p, build_mode) else Color(1, 0.25, 0.2, 0.45)
-	if speed == 0:
+	if speed == 0 or (is_instance_valid(load_dialog) and load_dialog.visible):
 		return
 	advance_simulation(delta * speed)
-	var daylight = sin(float(hour % DAY) / DAY * TAU - PI * 0.5) * 0.5 + 0.5
-	sun.light_energy = lerpf(0.25, 1.2, daylight)
+	sync_daylight()

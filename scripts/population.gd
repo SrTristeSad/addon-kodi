@@ -1,6 +1,6 @@
 extends RefCounted
 ## Accelerated life simulation. 48 colony hours = one biological year.
-## Genealogy records survive deaths (in memory for the current session).
+## Genealogy records survive deaths and are included in saved games.
 const HOURS_PER_YEAR = 48.0
 const ADULT_AGE = 18.0
 const GESTATION = 36

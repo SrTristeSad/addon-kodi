@@ -48,11 +48,16 @@ func adult(a: Dictionary) -> bool:
 func add_plant(p: Vector2i) -> bool:
 	if plants.has(p) or not colony.free_cell(p):
 		return false
-	var model = colony.make_model("alien/Plant_1.gltf" if plants.size() % 2 == 0 else "alien/Plant_2.gltf", 1.35, Color("90ac5c"))
-	model.position = colony.position_of(p)
-	model.rotation.y = colony.rng.randf_range(0, TAU)
-	plants[p] = {"node": model, "biomass": PLANT_MAX}
+	var path = "alien/Plant_1.gltf" if plants.size() % 2 == 0 else "alien/Plant_2.gltf"
+	place_plant(p, path, colony.rng.randf_range(0, TAU), PLANT_MAX)
 	return true
+
+func place_plant(p: Vector2i, path: String, yaw: float, biomass: float):
+	var model = colony.make_model(path, 1.35, Color("90ac5c"))
+	model.position = colony.position_of(p)
+	model.rotation.y = yaw
+	model.scale = Vector3.ONE * lerpf(0.18, 1.0, biomass / PLANT_MAX)
+	plants[p] = {"node": model, "biomass": biomass, "model": path}
 
 func seed_world():
 	# Several accessible food patches near the base enable early husbandry.

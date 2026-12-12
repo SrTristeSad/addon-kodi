@@ -15,6 +15,7 @@ func run():
 	var colony = load("res://main.tscn").instantiate()
 	root.add_child(colony)
 	colony.set_process(false)
+	colony.autosave_enabled = false
 	colony.set_speed(0)
 	var eco = colony.ecology
 	check(eco.count_species("grazer") == 8 and eco.count_species("predator") == 2, "Two founding species")

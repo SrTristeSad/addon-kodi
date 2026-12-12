@@ -15,6 +15,7 @@ func run():
 	var colony = load("res://main.tscn").instantiate()
 	root.add_child(colony)
 	colony.set_process(false)
+	colony.autosave_enabled = false
 	colony.set_speed(0)
 	var pop = colony.population
 	var mother = colony.units[0]
