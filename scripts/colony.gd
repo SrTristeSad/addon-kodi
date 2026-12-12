@@ -5,6 +5,7 @@ const Population = preload("res://scripts/population.gd")
 const Ecology = preload("res://scripts/ecology.gd")
 const SaveStore = preload("res://scripts/save_store.gd")
 const Technology = preload("res://scripts/technology.gd")
+const EnvironmentSim = preload("res://scripts/environment.gd")
 const CELL = 4.0
 const RADIUS = 12
 const DAY = 24
@@ -21,6 +22,7 @@ const BUILD = {
 	"solar_array": ["Solar avançado", 25, "alien/SolarPanel_Ground.gltf", Color("79b4df")],
 }
 var labor = Labor.new()
+var environment = EnvironmentSim.new()
 var technology = Technology.new()
 var population = Population.new()
 var rng = RandomNumberGenerator.new()
@@ -73,6 +75,7 @@ var game_menu: MenuButton
 
 func _ready():
 	labor.attach(self)
+	environment.attach(self)
 	technology.attach(self)
 	population.attach(self)
 	ecology.attach(self)
@@ -289,10 +292,16 @@ func nearest_free(p: Vector2i) -> Vector2i:
 	return Vector2i(0, 1)
 
 func ore_near(p: Vector2i) -> Vector2i:
+	var best = Vector2i(999, 999)
+	var distance = 2.5
 	for q in deposits:
-		if p.distance_to(q) <= 2.5 and deposits[q].amount > 0:
-			return q
-	return Vector2i(999, 999)
+		var d = p.distance_to(q)
+		if deposits[q].amount <= 0 or d > distance:
+			continue
+		if d < distance or best == Vector2i(999, 999) or q.x < best.x or (q.x == best.x and q.y < best.y):
+			best = q
+			distance = d
+	return best
 
 func can_build(p: Vector2i, kind: String) -> bool:
 	if not BUILD.has(kind) or kind == "core" or not technology.can_build(kind):
@@ -362,8 +371,10 @@ func spawn_human(p: Vector2i, female: bool, child: bool, parents: Array) -> Dict
 		u.parents.append(parent.id)
 	labor.init_unit(u)
 	population.initialize(u, parents)
+	environment.init_unit(u)
 	units.append(u)
 	play_anim(model, "idle")
+	environment.sync_visual(u)
 	return u
 
 func play_anim(model: Node3D, name: String):
@@ -380,6 +391,8 @@ func walk_units(delta: float):
 	# Delta is simulation time, independent of the UI speed multiplier.
 	for u in units:
 		var remaining = 6.4 * delta * (0.72 if u.child or u.stage == "Idoso" else 1.0)
+		if environment.weather() == "storm" and not environment.is_sheltered(u):
+			remaining *= 0.7
 		while remaining > 0.0001 and not u.path.is_empty():
 			var dest = position_of(u.path[0])
 			var dir = dest - u.node.position
@@ -396,6 +409,7 @@ func walk_units(delta: float):
 				u.node.position = dest
 				u.path.pop_front()
 		play_anim(u.node, labor.animation(u))
+		environment.sync_visual(u)
 	ecology.move(delta)
 
 func advance_simulation(seconds: float):
@@ -412,20 +426,25 @@ func advance_simulation(seconds: float):
 
 func simulate_hour():
 	hour += 1
+	environment.advance_weather()
 	var daylight = hour % DAY >= 6 and hour % DAY < 18
-	power = count_kind("solar") * (12 if daylight else 5) + count_kind("solar_array") * (26 if daylight else 9) + 3
+	power = roundi((count_kind("solar") * (12 if daylight else 5) + count_kind("solar_array") * (26 if daylight else 9)) * environment.solar_factor()) + 3
 	demand = count_kind("water") * 2 + count_kind("oxygen") * 2 + count_kind("farm") * 3 + count_kind("mine") * 2 + count_kind("lab") * 3 + count_kind("workshop") * 4
 	var efficiency = minf(1.0, float(power) / maxf(1.0, demand))
-	# Life support consumes oxygen continuously, but machines require staff.
-	stocks.oxygen = maxf(0.0, stocks.oxygen - units.size() * 0.23)
+	# The pressurized network has a small maintenance loss; breathing and
+	# refills are accounted per person in EnvironmentSim.
+	stocks.oxygen = maxf(0.0, stocks.oxygen - 0.1)
 	var dead = []
 	for u in units:
 		population.apply_growth(u)
 		population.decay_needs(u)
-		if u.stage != "Bebê":
+		var damage = environment.use_air(u)
+		if u.stage != "Bebê" and not environment.redirect(u):
 			labor.tick(u, efficiency)
-		if stocks.oxygen <= 0 or minf(u.food, u.water) <= 0:
-			u.health -= 5.0 / float(u.genes.resilience)
+		if minf(u.food, u.water) <= 0:
+			damage += 5.0
+		if damage > 0:
+			u.health -= damage / float(u.genes.resilience)
 		else:
 			u.health = minf(100.0, u.health + 0.5)
 		if u.health <= 0 or population.age(u) >= u.life_years:
@@ -626,7 +645,7 @@ func confirm_load_game():
 
 func sync_daylight():
 	var daylight = sin(float(hour % DAY) / DAY * TAU - PI * 0.5) * 0.5 + 0.5
-	sun.light_energy = lerpf(0.25, 1.2, daylight)
+	sun.light_energy = lerpf(0.25, 1.2, daylight) * (0.55 if environment.weather() == "storm" else 1.0)
 
 func open_family():
 	family_picker.clear()
@@ -691,6 +710,7 @@ func refresh_ui():
 	technology.refresh_ui()
 	status_label.text = "DIA %02d  /  %02d:00  /  %sx\nPopulação: %d / %d\nEnergia: %d / %d\nConstruções: %d | Fauna: %d\nOperadores no posto: %d\nEntregas: %d M / %d C / %d A\nNascimentos: %d | Óbitos: %d\nGestações: %d\nSemente: %d" % [int(hour / DAY) + 1, hour % DAY, str(speed), units.size(), count_kind("home") * 6, power, demand, buildings.size(), fauna.size(), labor.staffed_count(), int(labor.delivered.metal), int(labor.delivered.food), int(labor.delivered.water), population.births, population.deaths, population.pregnancies(), seed_value]
 	status_label.text += "\nFlutuantes: %d (%d dom.) | Pred.: %d\nFauna: +%d / -%d | Ovos: %d" % [ecology.count_species("grazer"), ecology.count_species("grazer", true), ecology.count_species("predator"), ecology.births, ecology.deaths, ecology.eggs_collected]
+	status_label.text += "\n" + environment.describe()
 	inspect_label.text = "\nSelecione um colono, construção ou animal."
 	job_picker.disabled = true
 	feed_button.visible = false
@@ -722,6 +742,8 @@ func refresh_ui():
 			text += "\nMinério restante: %d" % (int(deposits[ore].amount) if deposits.has(ore) else 0)
 		if b.kind == "home":
 			text += "\nCamas ocupadas: %d / 6" % labor.reserved(selected_site, "sleep")
+		if b.kind in EnvironmentSim.SHELTERS:
+			text += "\nAbrigo pressurizado / recarga EVA"
 		inspect_label.text = text
 	for u in units:
 		if u.id == selected:
@@ -731,6 +753,7 @@ func refresh_ui():
 					partner_name = v.name
 			inspect_label.text = "\n%s  •  %s\n%s\nSaciedade: %d%%\nHidratação: %d%%\nDescanso: %d%%\nSaúde: %d%%\nPar: %s" % [u.name, u.stage + " (%d anos)" % int(population.age(u)), u.target, int(u.food), int(u.water), int(u.rest), int(u.health), partner_name]
 			inspect_label.text += "\nGeração: %d | Filhos: %d" % [u.generation + 1, u.children.size()]
+			inspect_label.text += "\nO2 traje: %d%% | Exposição: %d%%\n%s" % [int(u.suit_air / EnvironmentSim.AIR_MAX * 100), int(u.exposure), "Pressurizado" if environment.breathable(u) else "EVA"]
 			if u.gestation >= 0:
 				inspect_label.text += "\nGravidez: %d%%" % int(clampf(1.0 - float(u.gestation - hour) / Population.GESTATION, 0.0, 1.0) * 100)
 			elif hour < u.recovery_until:

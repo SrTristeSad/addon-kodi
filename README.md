@@ -1,4 +1,4 @@
-# Genesis Colony — protótipo 0.6
+# Genesis Colony — protótipo 0.7
 
 Nome provisório. Jogo offline de gerenciamento de uma colônia espacial em 3D. Projeto Godot 4.3+ (GDScript, renderizador Compatibility), pensado para PC. Não requer servidor ou dependências de terceiros.
 
@@ -75,3 +75,13 @@ Licenças originais acompanham cada pasta de assets. A licença CC0 cobre os ass
 - Testes de integração: `tests/technology_smoke.gd`. O fluxo CI reprova também erros de script presentes no log, mesmo quando o executável termina com código zero.
 
 Os valores de custo e produção são provisórios. A oficina e o solar avançado reutilizam modelos já presentes no pacote.
+
+## 0.7 — Sobrevivência ambiental
+
+- O2 individual em unidades de reserva (6 unidades por traje; consumo de 0,23/h por adulto). A recarga ocorre somente em pontos de acesso de estruturas pressurizadas e transfere O2 do estoque, sem criar recursos. Crianças consomem menos. Bebês permanecem sob cuidados abstratos.
+- O2 baixo e alerta de tempestade podem interromper o trabalho e transporte para buscar abrigo, mantendo as cargas. As áreas de acesso de comando, habitação, estufa, laboratório e oficina são a abstração temporária de interiores pressurizados.
+- Tempestades previsíveis pela semente e hora a partir do sexto dia completo, alerta de três horas, sete horas de tempestade. Energia solar reduzida a 45%, movimento exterior a 70%, exposição ao frio acumulada. Os valores são de balanceamento provisório.
+- Capacete e mochila provisórios em geometria 3D, visíveis durante EVA; não são trajes rigados. Interiores caminháveis ainda não existem.
+- Salvamento versão 3 migra versões 1 e 2, preserva reservas e exposição.
+- Mineração seleciona a jazida mais próxima com desempate determinístico, corrigindo a provável causa do teste Ore conservation em mapas aleatórios.
+- Novo teste: `godot --headless --path . --script tests/environment_smoke.gd`. CI da versão 0.6 compilou, quatro testes passaram e o teste geral falhou em Ore conservation. A validação da versão 0.7 depende da execução do Godot.

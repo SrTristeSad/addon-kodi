@@ -2,7 +2,7 @@ extends RefCounted
 ## Local, versioned saves. Variant serialization preserves integer IDs and vectors.
 ## Only plain data is serialized; scene nodes and object deserialization are excluded.
 const MAGIC = 0x47435331
-const VERSION = 2
+const VERSION = 3
 const MAX_BYTES = 32 * 1024 * 1024
 const NUMBER = -1
 const PATHS = {"manual": "user://genesis_manual.gcs", "auto": "user://genesis_auto.gcs"}
@@ -13,7 +13,8 @@ const HUMAN_FIELDS = {"id": TYPE_INT, "name": TYPE_STRING, "female": TYPE_BOOL, 
 	"destination": TYPE_VECTOR2I, "work_hours": TYPE_INT, "cargo_kind": TYPE_STRING, "cargo_amount": NUMBER,
 	"preference": TYPE_STRING, "genes": TYPE_DICTIONARY, "life_years": NUMBER, "gestation": TYPE_INT,
 	"father_id": TYPE_INT, "recovery_until": TYPE_INT, "affinity": TYPE_DICTIONARY, "stage": TYPE_STRING,
-	"children": TYPE_ARRAY, "couples": TYPE_ARRAY, "generation": TYPE_INT, "position": TYPE_VECTOR3, "yaw": NUMBER}
+	"children": TYPE_ARRAY, "couples": TYPE_ARRAY, "generation": TYPE_INT, "position": TYPE_VECTOR3, "yaw": NUMBER,
+	"suit_air": NUMBER, "exposure": NUMBER}
 const ANIMAL_FIELDS = {"id": TYPE_INT, "species": TYPE_STRING, "female": TYPE_BOOL, "born": TYPE_INT,
 	"health": NUMBER, "food": NUMBER, "state": TYPE_STRING, "goal": TYPE_VECTOR3, "path": TYPE_ARRAY,
 	"target_id": TYPE_INT, "plant": TYPE_VECTOR2I, "anchor": TYPE_VECTOR2I, "last_birth": TYPE_INT,
@@ -111,15 +112,21 @@ func nonnegative(value: Dictionary) -> bool:
 	return true
 
 func upgrade_legacy(s):
-	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) != 1:
+	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2]:
 		return s
 	var migrated = s.duplicate(true)
+	if migrated.version == 1:
+		migrated.technology = colony.technology.fresh_state()
+		if typeof(migrated.get("stocks")) == TYPE_DICTIONARY:
+			migrated.stocks.components = 0.0
+		if typeof(migrated.get("labor")) == TYPE_DICTIONARY and typeof(migrated.labor.get("delivered")) == TYPE_DICTIONARY:
+			migrated.labor.delivered.components = 0.0
+	if typeof(migrated.get("people")) == TYPE_ARRAY:
+		for u in migrated.people:
+			if typeof(u) == TYPE_DICTIONARY:
+				u.suit_air = colony.environment.AIR_MAX
+				u.exposure = 0.0
 	migrated.version = VERSION
-	migrated.technology = colony.technology.fresh_state()
-	if typeof(migrated.get("stocks")) == TYPE_DICTIONARY:
-		migrated.stocks.components = 0.0
-	if typeof(migrated.get("labor")) == TYPE_DICTIONARY and typeof(migrated.labor.get("delivered")) == TYPE_DICTIONARY:
-		migrated.labor.delivered.components = 0.0
 	return migrated
 
 func validate(s) -> String:
@@ -194,8 +201,10 @@ func validate(s) -> String:
 		live[u.id] = true
 		if u.variant not in ["a", "b", "c"] or not genes_valid(u.genes) or not position(u.position) or u.born > s.hour or u.generation < 0:
 			return "Aparência ou posição de colono inválida."
-		if u.task not in ["idle", "work", "deliver", "eat", "drink", "sleep", "rest", "play"] or u.preference not in colony.PREFERENCES or u.stage not in ["Bebê", "Criança", "Adolescente", "Adulto", "Idoso"]:
+		if u.task not in ["idle", "work", "deliver", "eat", "drink", "sleep", "rest", "play", "shelter"] or u.preference not in colony.PREFERENCES or u.stage not in ["Bebê", "Criança", "Adolescente", "Adulto", "Idoso"]:
 			return "Tarefa ou profissão inválida."
+		if u.suit_air < 0 or u.suit_air > colony.environment.AIR_MAX or u.exposure < 0 or u.exposure > 100:
+			return "Reserva de oxigênio ou exposição inválida."
 		for value in [u.food, u.water, u.rest, u.health]:
 			if value < 0 or value > 100:
 				return "Necessidades de colono inválidas."
@@ -392,6 +401,7 @@ func restore(state: Dictionary) -> Dictionary:
 		colony.units.append(u)
 		colony.population.apply_growth(u, false)
 		colony.labor.sync_cargo(u)
+		colony.environment.sync_visual(u)
 		colony.play_anim(model, colony.labor.animation(u))
 	for a in s.animals:
 		var spec = colony.ecology.SPECIES[a.species]
