@@ -402,7 +402,7 @@ func count_kind(kind: String) -> int:
 			count += 1
 	return count
 
-func spawn_human(p: Vector2i, female: bool, child: bool, parents: Array) -> Dictionary:
+func spawn_human(p: Vector2i, female: bool, child: bool, parents: Array, region: String = "") -> Dictionary:
 	next_id += 1
 	var sex = "female" if female else "male"
 	var letter = ["a", "b", "c"][rng.randi_range(0, 2)]
@@ -420,8 +420,13 @@ func spawn_human(p: Vector2i, female: bool, child: bool, parents: Array) -> Dict
 	medicine.init_unit(u)
 	society.init_unit(u)
 	defense.init_unit(u)
-	u.region = ""
-	units.append(u)
+	u.region = region
+	if region == "":
+		units.append(u)
+	else:
+		model.position = Vector3.ZERO
+		model.hide()
+		settlements.residents.append(u)
 	play_anim(model, "idle")
 	environment.sync_visual(u)
 	return u

@@ -210,8 +210,8 @@ func refresh_settlement():
 	var residents = colony.settlements.members(active)
 	var ids = []
 	for u in residents:
-		ids.append(u.id)
-	var signature = str([data.home, data.farm, data.life, ids])
+		ids.append([u.id, u.stage, int(colony.population.age(u))])
+	var signature = str([data.home, data.farm, data.life, data.mine, ids])
 	if signature == settlement_signature and is_instance_valid(settlement_scene):
 		return
 	if is_instance_valid(settlement_scene):
@@ -228,12 +228,16 @@ func refresh_settlement():
 	if data.life > 0:
 		var life = model("space/machine_generator.glb", 3.5, Color("9ce2df"), Vector3(30, 0, 13))
 		life.reparent(settlement_scene, true)
+	if data.mine > 0:
+		var mine = model("space/machine_wireless.glb", 3.5, Color("b58ca5"), Vector3(36, 0, 13))
+		mine.reparent(settlement_scene, true)
 	for i in range(residents.size()):
 		var u: Dictionary = residents[i]
 		var sex = "female" if u.female else "male"
 		var avatar = colony.make_model("human/character-" + sex + "-" + u.variant + ".glb", 1.65, Color("c3a8da") if u.female else Color("a6c6e2"), true)
 		avatar.reparent(settlement_scene, false)
 		avatar.position = Vector3(23 + i * 2.0, 0, 3.8)
+		avatar.scale = u.node.scale
 		colony.play_anim(avatar, "idle")
 
 func update_rover(delta: float, snap: bool = false):

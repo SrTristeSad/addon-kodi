@@ -62,8 +62,10 @@ func update_mood(u: Dictionary):
 	if u.task in ["play", "leisure"] and colony.labor.arrived(u):
 		target += 12.0
 	var friend_bonus = 0.0
-	for v in colony.units:
-		if u.id != v.id and v.health > 0 and u.node.position.distance_to(v.node.position) <= 6.0:
+	var region: String = u.get("region", "")
+	var group: Array = colony.units if region == "" else colony.settlements.members(region)
+	for v in group:
+		if u.id != v.id and v.health > 0 and (region != "" or u.node.position.distance_to(v.node.position) <= 6.0):
 			var bond = float(u.social.get(v.id, 0.0))
 			if bond >= FRIEND:
 				friend_bonus += 4.0

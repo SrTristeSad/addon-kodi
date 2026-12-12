@@ -2,7 +2,7 @@ extends RefCounted
 ## Local, versioned saves. Variant serialization preserves integer IDs and vectors.
 ## Only plain data is serialized; scene nodes and object deserialization are excluded.
 const MAGIC = 0x47435331
-const VERSION = 12
+const VERSION = 13
 const MAX_BYTES = 32 * 1024 * 1024
 const NUMBER = -1
 const PATHS = {"manual": "user://genesis_manual.gcs", "auto": "user://genesis_auto.gcs"}
@@ -125,7 +125,7 @@ func nonnegative(value: Dictionary) -> bool:
 	return true
 
 func upgrade_legacy(s):
-	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]:
+	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]:
 		return s
 	var migrated = s.duplicate(true)
 	if migrated.version == 1:
@@ -159,6 +159,11 @@ func upgrade_legacy(s):
 			for u in migrated.people:
 				if typeof(u) == TYPE_DICTIONARY:
 					u.region = ""
+	if migrated.version == 12 and typeof(migrated.get("settlements")) == TYPE_DICTIONARY:
+		for id in migrated.settlements:
+			if typeof(migrated.settlements[id]) == TYPE_DICTIONARY:
+				migrated.settlements[id].mine = 0
+				migrated.settlements[id].auto_supply = false
 	if migrated.version <= 9:
 		migrated.exploration = colony.exploration.fresh_state()
 	if migrated.version <= 3 and typeof(migrated.get("people")) == TYPE_ARRAY:

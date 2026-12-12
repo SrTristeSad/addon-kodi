@@ -1,4 +1,4 @@
-# Genesis Colony — protótipo 0.16
+# Genesis Colony — protótipo 0.17
 
 Nome provisório. Jogo offline de gerenciamento de uma colônia espacial em 3D. Projeto Godot 4.3+ (GDScript, renderizador Compatibility), pensado para PC. Não requer servidor ou dependências de terceiros.
 
@@ -55,7 +55,7 @@ Ainda falta validar a execução e o visual no Godot real. O ambiente de autoria
 
 ## Testes automatizados
 
-A branch `genesis-colony` inclui `.github/workflows/godot-tests.yml`, configurado para executar oito testes headless no Godot 4.3 após pushes nessa branch. O repositório público não contém os pacotes de arte, então o CI testa a lógica usando as formas geométricas de fallback, não a aparência dos modelos reais. A execução e seu resultado devem ser consultados na aba Actions.
+A branch `genesis-colony` inclui `.github/workflows/godot-tests.yml`, configurado para executar dezesseis testes headless no Godot 4.3 após pushes nessa branch. O repositório público não contém os pacotes de arte, então o CI testa a lógica usando as formas geométricas de fallback, não a aparência dos modelos reais. A execução e seu resultado devem ser consultados na aba Actions.
 
 ## Créditos
 
@@ -167,3 +167,11 @@ Os treze testes da 0.14 passaram (GitHub Actions 48989325989). Após mapear uma 
 No mapa regional, instale um posto e use o botão **Colônia** (também disponível na vista 3D). Envie suprimentos pelo rover: 8 metal, 4 comida, 4 água e 4 O2, mais 2 metal de viagem. O custo sai no lançamento; a carga chega ao final da missão. Construa módulos com o metal **local**: habitação (8, duas vagas, máximo 3), estufa (10) e suporte vital (10). Transfira adultos saudáveis sem parceiro, gravidez ou carga, deixando pelo menos um adulto na base principal. A transferência/retorno é instantânea e custa 2 metal na base principal; requer rover disponível, tempo estável e energia. O retorno precisa de vaga na base principal.
 
 Moradores regionais são os mesmos colonos, com ID e genealogia preservados, separados do escalonador principal. Necessidades, envelhecimento, saúde e produção regional são calculados por hora; o suporte vital usa água da reserva finita, e a estufa consome água local. Cada instalação produtiva exige um trabalhador apto; até dois postos de trabalho distintos. Os módulos e avatares são exibidos na vista 3D; não há navegação individual, reprodução, medicina ativa, ciclo energético ou fauna regional nesta etapa. Suprimentos podem faltar e moradores podem morrer. Valores provisórios. O salvamento de esquema 12 mantém estoques, moradores e expedições; esquema 11 migra para regiões inicialmente vazias. Teste `settlement_smoke.gd` incluído. Os 14 testes da versão 0.15 passaram no GitHub Actions; a 0.16 requer nova execução.
+
+## 0.17 — Autonomia regional
+
+Os 15 testes da versão 0.16 passaram (GitHub Actions 48991635916). Residentes podem formar casais e ter filhos na própria região, com a mesma genealogia, genética, gestação e envelhecimento da base principal. Cada gravidez reserva uma vaga; exige 12 unidades locais de cada recurso vital. Bebês consomem exclusivamente os estoques locais; menores nunca trabalham. Transferências individuais não separam parceiros ou responsáveis de filhos menores que vivem juntos.
+
+Nova mineradora regional (10 metal local) usa um trabalhador adulto e extrai uma unidade de metal por hora da mesma reserva finita das missões de carga. Prioridade de trabalho: suporte vital, estufa, mineração. O painel regional permite ativar abastecimento automático por posto habitado; o rover compartilhado prioriza a menor proporção de reservas vitais em relação à meta (8 ou 4 por morador, o maior). Mantém 30 unidades de cada recurso no estoque principal após debitar a carga e o custo da viagem. Não há prioridade sobre missão em curso. O painel exibe os estoques de todas as bases.
+
+Salvamento de esquema 13 migra o esquema 12 preservando moradores, estoques e missões. A simulação regional permanece agregada por hora; sem navegação individual, escola/hospital locais, viagens de famílias ou novos ecossistemas. Custos e taxas provisórios. Teste regional_autonomy_smoke incluído; execução da versão 0.17 ainda pendente.

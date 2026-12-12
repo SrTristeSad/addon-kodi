@@ -122,10 +122,12 @@ func compatibility(a: Dictionary, b: Dictionary) -> float:
 	var diff = absf(float(a.genes.sociability) - float(b.genes.sociability))
 	return 0.6 + (1.0 - diff) * 0.65
 
-func best_partner(u: Dictionary) -> int:
+func best_partner(u: Dictionary, group: Array = []) -> int:
+	if group.is_empty():
+		group = colony.units
 	var best = -1
 	var score = AFFINITY_TO_PAIR
-	for v in colony.units:
+	for v in group:
 		if v.id == u.id or v.partner != -1 or not eligible(v) or related(u.id, v.id):
 			continue
 		# This prototype models reproductive couples only.
@@ -138,14 +140,17 @@ func best_partner(u: Dictionary) -> int:
 	return best
 
 func social_tick():
+	social_group(colony.units)
+
+func social_group(group: Array, regional: bool = false):
 	# Affinity is mutual and requires time spent nearby, not a random forced pairing.
-	for i in range(colony.units.size()):
-		var a = colony.units[i]
+	for i in range(group.size()):
+		var a = group[i]
 		if not eligible(a):
 			continue
-		for j in range(i + 1, colony.units.size()):
-			var b = colony.units[j]
-			if not eligible(b) or a.node.position.distance_to(b.node.position) > 16.0:
+		for j in range(i + 1, group.size()):
+			var b = group[j]
+			if not eligible(b) or (not regional and a.node.position.distance_to(b.node.position) > 16.0):
 				continue
 			if related(a.id, b.id):
 				continue
@@ -155,14 +160,14 @@ func social_tick():
 			if a.partner == b.id:
 				a.bond = int(a.affinity[b.id])
 				b.bond = int(b.affinity[a.id])
-	for a in colony.units:
+	for a in group:
 		if a.partner != -1 or not eligible(a):
 			continue
-		var id = best_partner(a)
+		var id = best_partner(a, group)
 		if id == -1:
 			continue
 		var b = alive(id)
-		if b.is_empty() or best_partner(b) != a.id:
+		if b.is_empty() or best_partner(b, group) != a.id:
 			continue
 		a.partner = b.id
 		b.partner = a.id
@@ -175,9 +180,10 @@ func social_tick():
 		colony.message("%s e %s formaram um casal." % [a.name, b.name])
 		family_history.append({"hour": colony.hour, "kind": "couple", "people": [a.id, b.id]})
 
-func pregnancies() -> int:
+func pregnancies(region: String = "") -> int:
 	var count = 0
-	for u in colony.units:
+	var group: Array = colony.units if region == "" else colony.settlements.members(region)
+	for u in group:
 		if u.gestation >= 0 and u.health > 0:
 			count += 1
 	return count
@@ -185,22 +191,29 @@ func pregnancies() -> int:
 func can_conceive(mother: Dictionary, father: Dictionary) -> bool:
 	if father.is_empty() or not mother.female or father.female or mother.partner != father.id or father.partner != mother.id:
 		return false
-	if not eligible(mother) or not eligible(father) or related(mother.id, father.id):
+	if mother.get("region", "") != father.get("region", "") or not eligible(mother) or not eligible(father) or related(mother.id, father.id):
 		return false
 	if age(mother) >= 46 or age(father) >= 65 or mother.gestation >= 0 or colony.hour < mother.recovery_until:
 		return false
 	if float(mother.affinity.get(father.id, 0.0)) < 60 or float(father.affinity.get(mother.id, 0.0)) < 60:
 		return false
+	var region: String = mother.get("region", "")
+	if region != "":
+		var stock: Dictionary = colony.settlements.state[region].stocks
+		return colony.settlements.members(region).size() + pregnancies(region) < colony.settlements.capacity(region) and minf(stock.food, minf(stock.water, stock.oxygen)) >= 12.0
 	if colony.units.size() + pregnancies() >= colony.count_kind("home") * 6:
 		return false
 	return colony.stocks.food >= 30 and colony.stocks.water >= 30 and colony.stocks.oxygen >= 30
 
 func tick():
+	tick_group(colony.units)
+
+func tick_group(group: Array, region: String = ""):
 	if colony.hour % 6 == 0:
-		social_tick()
+		social_group(group, region != "")
 	# Advance all existing pregnancies before considering new ones. A birth does
 	# not vanish when the stockpile becomes low; capacity gates conception only.
-	for u in colony.units.duplicate():
+	for u in group.duplicate():
 		if u.gestation < 0 or u.health <= 0:
 			continue
 		if colony.hour < u.gestation:
@@ -210,7 +223,7 @@ func tick():
 			u.gestation = -1
 			u.father_id = -1
 			continue
-		var child = colony.spawn_human(colony.cell_of(u.node.position), colony.rng.randf() < 0.5, true, [u, father])
+		var child = colony.spawn_human(colony.cell_of(u.node.position), colony.rng.randf() < 0.5, true, [u, father], region)
 		u.gestation = -1
 		u.father_id = -1
 		u.recovery_until = colony.hour + RECOVERY
@@ -218,7 +231,7 @@ func tick():
 		colony.message("Nasceu %s! Geração %d." % [child.name, child.generation + 1])
 	if colony.hour % 6 != 0:
 		return
-	for u in colony.units:
+	for u in group:
 		if u.female and u.partner >= 0:
 			var v = alive(u.partner)
 			if can_conceive(u, v):
@@ -226,7 +239,9 @@ func tick():
 				u.father_id = v.id
 				colony.message(u.name + " espera um bebê.")
 
-func decay_needs(u: Dictionary):
+func decay_needs(u: Dictionary, stock: Dictionary = {}):
+	if stock.is_empty():
+		stock = colony.stocks
 	var factor = float(u.genes.metabolism) * (0.65 if u.child else 1.0)
 	if u.gestation >= 0:
 		factor *= 1.18
@@ -235,11 +250,11 @@ func decay_needs(u: Dictionary):
 	u.rest = maxf(0.0, u.rest - (2.4 if u.gestation >= 0 else 2.0))
 	if u.stage == "Bebê":
 		# Temporary abstract family care. Infants do not walk or take jobs.
-		if u.food < 56 and colony.stocks.food >= 1:
-			colony.stocks.food -= 1
+		if u.food < 56 and stock.food >= 1:
+			stock.food -= 1
 			u.food = minf(100.0, u.food + 60)
-		if u.water < 56 and colony.stocks.water >= 1:
-			colony.stocks.water -= 1
+		if u.water < 56 and stock.water >= 1:
+			stock.water -= 1
 			u.water = minf(100.0, u.water + 65)
 		u.rest = minf(100.0, u.rest + 4.0)
 

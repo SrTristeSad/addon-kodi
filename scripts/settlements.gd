@@ -3,7 +3,7 @@ extends RefCounted
 ## these workers; regional operations use an hourly aggregate simulation.
 const KEYS = ["metal", "food", "water", "oxygen"]
 const SUPPLY = {"metal": 8, "food": 4, "water": 4, "oxygen": 4}
-const MODULES = {"home": ["Habitação", 8, 3], "farm": ["Estufa", 10, 1], "life": ["Suporte vital", 10, 1]}
+const MODULES = {"home": ["Habitação", 8, 3], "farm": ["Estufa", 10, 1], "life": ["Suporte vital", 10, 1], "mine": ["Mineradora", 10, 1]}
 const TRANSFER_COST = 2.0
 var colony
 var state: Dictionary = fresh_state()
@@ -18,7 +18,7 @@ var current_region = "basalt"
 func fresh_state() -> Dictionary:
 	var result = {}
 	for id in ["basalt", "ice", "crystal"]:
-		result[id] = {"home": 0, "farm": 0, "life": 0, "stocks": {"metal": 0.0, "food": 0.0, "water": 0.0, "oxygen": 0.0}}
+		result[id] = {"home": 0, "farm": 0, "life": 0, "mine": 0, "auto_supply": false, "stocks": {"metal": 0.0, "food": 0.0, "water": 0.0, "oxygen": 0.0}}
 	return result
 
 func attach(owner: Node3D):
@@ -64,17 +64,24 @@ func receive_supply(id: String):
 func transport_ready() -> bool:
 	return colony.exploration.state.rover and colony.exploration.state.mission.is_empty() and colony.exploration.station() != colony.exploration.NONE and colony.power >= 3 and colony.environment.weather() == "clear" and colony.stocks.metal >= TRANSFER_COST
 
+func has_dependents(u: Dictionary) -> bool:
+	for id in u.children:
+		var child: Dictionary = colony.population.alive(id)
+		if not child.is_empty() and child.child and child.region == u.region:
+			return true
+	return false
+
 func can_transfer(id: String, u: Dictionary) -> bool:
 	if not has_post(id) or not transport_ready() or u.is_empty() or u not in colony.units:
 		return false
-	if u.child or u.partner != -1 or u.gestation >= 0 or u.health < 75 or u.illness >= 35 or u.injury >= 30 or u.cargo_amount > 0.001:
+	if u.child or u.partner != -1 or u.gestation >= 0 or u.health < 75 or u.illness >= 35 or u.injury >= 30 or u.cargo_amount > 0.001 or has_dependents(u):
 		return false
 	var adults = 0
 	for v in colony.units:
 		if not v.child and v.health > 0:
 			adults += 1
 	var stock: Dictionary = state[id].stocks
-	return adults > 1 and members(id).size() < capacity(id) and minf(stock.food, minf(stock.water, stock.oxygen)) >= 2.0
+	return adults > 1 and members(id).size() + colony.population.pregnancies(id) < capacity(id) and minf(stock.food, minf(stock.water, stock.oxygen)) >= 2.0
 
 func transfer(id: String, u: Dictionary) -> bool:
 	if not can_transfer(id, u):
@@ -94,7 +101,7 @@ func transfer(id: String, u: Dictionary) -> bool:
 	return true
 
 func can_return(u: Dictionary) -> bool:
-	return not u.is_empty() and u in residents and transport_ready() and colony.units.size() + colony.population.pregnancies() < colony.count_kind("home") * 6
+	return not u.is_empty() and u in residents and not u.child and u.partner == -1 and u.gestation < 0 and not has_dependents(u) and transport_ready() and colony.units.size() + colony.population.pregnancies() < colony.count_kind("home") * 6
 
 func return_home(u: Dictionary) -> bool:
 	if not can_return(u):
@@ -119,9 +126,11 @@ func tick():
 			continue
 		var stock: Dictionary = region.stocks
 		# Fixed regional solar installation; one worker at each active module.
-		var productive = local.filter(func(u): return u.health >= 50 and minf(u.food, u.water) >= 25 and u.rest >= 20)
+		var productive = local.filter(func(u): return not u.child and u.health >= 50 and minf(u.food, u.water) >= 25 and u.rest >= 20)
 		var staff = 0
-		if region.life > 0 and staff < productive.size():
+		for u in local:
+			u.target = "Cuidados familiares" if u.child else "Descanso regional"
+		if region.life > 0 and staff < productive.size() and (stock.oxygen < 80 or (stock.water < 80 and colony.exploration.state.regions[id].water > 0)):
 			var worker: Dictionary = productive[staff]
 			var reserve: Dictionary = colony.exploration.state.regions[id]
 			if reserve.water > 0 and stock.water < 80:
@@ -137,13 +146,23 @@ func tick():
 			stock.food += minf(1.0, 80.0 - stock.food)
 			worker.target = "Cultivo regional"
 			colony.society.learn(worker, "farm", 0.25)
+			staff += 1
+		if region.mine > 0 and staff < productive.size() and stock.metal < 80:
+			var reserve: Dictionary = colony.exploration.state.regions[id]
+			if reserve.metal > 0:
+				reserve.metal -= 1
+				stock.metal += 1.0
+				var worker: Dictionary = productive[staff]
+				worker.target = "Mineração regional"
+				colony.society.learn(worker, "mine", 0.25)
 		for u in local:
 			colony.population.apply_growth(u, false)
-			colony.population.decay_needs(u)
-			if u.food < 56 and stock.food >= 2:
+			colony.population.decay_needs(u, stock)
+			colony.society.update_mood(u)
+			if u.stage != "Bebê" and u.food < 56 and stock.food >= 2:
 				stock.food -= 2.0
 				u.food = minf(100.0, u.food + 60)
-			if u.water < 56 and stock.water >= 2:
+			if u.stage != "Bebê" and u.water < 56 and stock.water >= 2:
 				stock.water -= 2.0
 				u.water = minf(100.0, u.water + 65)
 			if u.rest < 50:
@@ -170,6 +189,35 @@ func tick():
 				residents.erase(u)
 				u.node.queue_free()
 				colony.message(u.name + " faleceu no posto regional.")
+		var survivors = members(id)
+		if not survivors.is_empty():
+			if colony.hour % 6 == 0:
+				for i in range(survivors.size()):
+					for j in range(i + 1, survivors.size()):
+						colony.society.update_pair(survivors[i], survivors[j])
+			colony.population.tick_group(survivors, id)
+	auto_dispatch()
+
+func auto_dispatch() -> bool:
+	# One rover shared by all regions; never draw the main vital stock below 30.
+	if not colony.exploration.state.mission.is_empty():
+		return false
+	for key in SUPPLY:
+		if colony.stocks[key] - SUPPLY[key] - (2 if key == "metal" else 0) < 30.0:
+			return false
+	var chosen_id = ""
+	var worst = 1.0
+	for id in state:
+		var local = members(id)
+		if not state[id].auto_supply or local.is_empty() or not colony.exploration.can_launch(id, "supply"):
+			continue
+		var stock: Dictionary = state[id].stocks
+		var goal = maxf(8.0, local.size() * 4.0)
+		var ratio = minf(stock.food, minf(stock.water, stock.oxygen)) / goal
+		if ratio < worst:
+			worst = ratio
+			chosen_id = id
+	return chosen_id != "" and colony.exploration.launch(chosen_id, "supply")
 
 func valid_state(data: Dictionary, exploration: Dictionary, people_data: Array) -> bool:
 	if data.size() != 3:
@@ -179,6 +227,8 @@ func valid_state(data: Dictionary, exploration: Dictionary, people_data: Array) 
 		var r = data.get(id)
 		if typeof(r) != TYPE_DICTIONARY or typeof(r.get("stocks")) != TYPE_DICTIONARY or r.stocks.size() != KEYS.size():
 			return false
+		if typeof(r.get("auto_supply")) != TYPE_BOOL or (r.auto_supply and not exploration.regions[id].outpost):
+			return false
 		for kind in MODULES:
 			if typeof(r.get(kind)) != TYPE_INT or r[kind] < 0 or r[kind] > MODULES[kind][2] or (r[kind] > 0 and not exploration.regions[id].outpost):
 				return false
@@ -187,14 +237,24 @@ func valid_state(data: Dictionary, exploration: Dictionary, people_data: Array) 
 			if typeof(value) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(value)) or value < 0 or (value > 0 and not exploration.regions[id].outpost):
 				return false
 		counts[id] = 0
+	var living = {}
+	for u in people_data:
+		if typeof(u) == TYPE_DICTIONARY:
+			living[u.get("id", -1)] = u
 	for u in people_data:
 		if typeof(u) != TYPE_DICTIONARY or typeof(u.get("region")) != TYPE_STRING:
 			return false
 		if u.region == "":
 			continue
-		if not counts.has(u.region) or not exploration.regions[u.region].outpost or u.get("child", true) or u.get("partner", 0) != -1 or u.get("gestation", 0) != -1 or u.get("cargo_amount", 1) > 0.001 or u.get("task", "") != "idle" or u.get("path", [0]) != []:
+		if not counts.has(u.region) or not exploration.regions[u.region].outpost or u.get("cargo_amount", 1) > 0.001 or u.get("task", "") != "idle" or u.get("path", [0]) != []:
 			return false
-		counts[u.region] += 1
+		if u.partner != -1:
+			var mate: Dictionary = living.get(u.partner, {})
+			if mate.is_empty() or mate.get("region") != u.region or mate.get("partner") != u.id or mate.get("child", true) or u.child:
+				return false
+		if u.gestation >= 0 and (u.child or not u.female or u.father_id < 0):
+			return false
+		counts[u.region] += 1 + (1 if u.gestation >= 0 else 0)
 	for id in counts:
 		if counts[id] > data[id].home * 2:
 			return false
@@ -203,7 +263,7 @@ func valid_state(data: Dictionary, exploration: Dictionary, people_data: Array) 
 func create_ui(root: Control):
 	window = AcceptDialog.new()
 	window.title = "Colônias secundárias"
-	window.min_size = Vector2i(510, 410)
+	window.min_size = Vector2i(570, 540)
 	root.add_child(window)
 	var box = VBoxContainer.new()
 	window.add_child(box)
@@ -228,6 +288,13 @@ func create_ui(root: Control):
 	supplies.pressed.connect(func(): colony.exploration.launch(current_region, "supply"))
 	box.add_child(supplies)
 	controls.supply = supplies
+	var automatic = CheckButton.new()
+	automatic.text = "Abastecimento automático (reserva central: 30)"
+	automatic.toggled.connect(func(enabled):
+		if has_post(current_region):
+			state[current_region].auto_supply = enabled)
+	box.add_child(automatic)
+	controls.automatic = automatic
 	people = OptionButton.new()
 	people.item_selected.connect(func(_index): refresh_controls())
 	box.add_child(people)
@@ -266,14 +333,19 @@ func refresh_ui():
 		return
 	var r: Dictionary = state[current_region]
 	var stock: Dictionary = r.stocks
-	summary.text = "%s\nHabitantes: %d/%d | Estufa: %d | Suporte vital: %d\nMetal %.1f | Comida %.1f | Água %.1f | O2 %.1f" % ["Posto instalado" if has_post(current_region) else "Instale um posto primeiro", members(current_region).size(), capacity(current_region), r.farm, r.life, stock.metal, stock.food, stock.water, stock.oxygen]
+	summary.text = "%s\nHabitantes: %d/%d (+%d gestações) | Estufa: %d | Suporte vital: %d | Mina: %d\nMetal %.1f | Comida %.1f | Água %.1f | O2 %.1f" % ["Posto instalado" if has_post(current_region) else "Instale um posto primeiro", members(current_region).size(), capacity(current_region), colony.population.pregnancies(current_region), r.farm, r.life, r.mine, stock.metal, stock.food, stock.water, stock.oxygen]
+	for id in state:
+		var other: Dictionary = state[id]
+		summary.text += "\n%s: %d/%d | C %.0f A %.0f O2 %.0f" % [colony.exploration.REGIONS[id].name, members(id).size(), capacity(id), other.stocks.food, other.stocks.water, other.stocks.oxygen]
+	controls.automatic.set_pressed_no_signal(r.auto_supply)
+	controls.automatic.disabled = not has_post(current_region)
 	for kind in MODULES:
 		controls[kind].disabled = not can_build(current_region, kind)
 	controls.supply.disabled = not colony.exploration.can_launch(current_region, "supply")
 	var prior = people.get_selected_id()
 	people.clear()
 	for u in colony.units + members(current_region):
-		people.add_item("%s | %s | Saúde %d%%" % [u.name, "Principal" if u.region == "" else "Posto", int(u.health)], u.id)
+		people.add_item("%s | %s | %s | Saúde %d%%" % [u.name, "Principal" if u.region == "" else "Posto", u.stage, int(u.health)], u.id)
 		if u.id == prior:
 			people.select(people.item_count - 1)
 	refresh_controls()
