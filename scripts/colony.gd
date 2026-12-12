@@ -2,6 +2,7 @@ extends Node3D
 ## Prototype: one simulation tick = one colony hour. All stocks are abstract units.
 const Labor = preload("res://scripts/labor.gd")
 const Population = preload("res://scripts/population.gd")
+const Ecology = preload("res://scripts/ecology.gd")
 const CELL = 4.0
 const RADIUS = 12
 const DAY = 24
@@ -21,7 +22,8 @@ var grid = AStarGrid2D.new()
 var buildings = {}
 var deposits = {}
 var units = []
-var fauna = []
+var ecology = Ecology.new()
+var fauna = [] # Shared array owned by ecology, for speed and existing UI.
 var scenes = {}
 var stocks = {"metal": 95.0, "food": 45.0, "water": 45.0, "oxygen": 55.0}
 var hour = 6
@@ -33,6 +35,10 @@ var demand = 0
 var build_mode = ""
 var selected = -1
 var selected_site = Labor.NONE
+var selected_animal = -1
+var selected_plant = Ecology.NONE
+var feed_button: Button
+var collect_button: Button
 var job_picker: OptionButton
 var family_button: Button
 var family_window: AcceptDialog
@@ -55,6 +61,8 @@ var events = []
 func _ready():
 	labor.attach(self)
 	population.attach(self)
+	ecology.attach(self)
+	fauna = ecology.animals
 	rng.randomize()
 	seed_value = rng.randi()
 	rng.seed = seed_value
@@ -79,8 +87,7 @@ func _ready():
 	grid.set_point_solid(Vector2i(2, 2), true)
 	for i in range(5):
 		spawn_human(Vector2i(i - 2, -1), i % 2 == 0, false, [])
-	for i in range(4):
-		spawn_alien(Vector2i(rng.randi_range(-10, 10), rng.randi_range(-10, 10)))
+	ecology.seed_world()
 	for u in units:
 		labor.choose(u)
 	power = 15
@@ -254,7 +261,7 @@ func ore_near(p: Vector2i) -> Vector2i:
 	return Vector2i(999, 999)
 
 func can_build(p: Vector2i, kind: String) -> bool:
-	if not free_cell(p) or stocks.metal < BUILD[kind][1]:
+	if not free_cell(p) or ecology.plants.has(p) or stocks.metal < BUILD[kind][1]:
 		return false
 	if kind == "mine" and not deposits.has(ore_near(p)):
 		return false
@@ -277,11 +284,14 @@ func can_build(p: Vector2i, kind: String) -> bool:
 	for u in units:
 		if cell_of(u.node.position) == p or (not u.path.is_empty() and u.path[0] == p):
 			return false
+	for a in fauna:
+		if a.species == "predator" and cell_of(a.node.position) == p:
+			return false
 	return true
 
 func place_building(p: Vector2i, kind: String, initial: bool = false):
 	if not initial and not can_build(p, kind):
-		message("Local inválido, metal insuficiente ou minério distante.")
+		message("Local ocupado, metal insuficiente ou minério distante.")
 		return
 	var data = BUILD[kind]
 	var model = make_model(data[2], 3.35 if kind != "solar" else 2.9, data[3])
@@ -319,12 +329,6 @@ func spawn_human(p: Vector2i, female: bool, child: bool, parents: Array) -> Dict
 	play_anim(model, "idle")
 	return u
 
-func spawn_alien(p: Vector2i):
-	var model = make_model("alien/Enemy_ExtraSmall.gltf", 1.25, Color("a3ce70"))
-	model.position = position_of(nearest_free(p)) + Vector3(0, 0.5, 0)
-	fauna.append({"node": model, "goal": model.position, "wait": rng.randf_range(0.5, 2.5), "born": hour, "female": fauna.size() % 2 == 0, "last_birth": hour})
-	play_anim(model, "Flying_Idle")
-
 func play_anim(model: Node3D, name: String):
 	var list = model.find_children("*", "AnimationPlayer", true, false)
 	if list.is_empty():
@@ -355,17 +359,7 @@ func walk_units(delta: float):
 				u.node.position = dest
 				u.path.pop_front()
 		play_anim(u.node, labor.animation(u))
-	for a in fauna:
-		a.wait -= delta
-		if a.wait <= 0:
-			var current = cell_of(a.node.position)
-			var p = nearest_free(current + Vector2i(rng.randi_range(-3, 3), rng.randi_range(-3, 3)))
-			a.goal = position_of(p) + Vector3(0, 0.65, 0)
-			a.wait = rng.randf_range(3, 7)
-		var dir = a.goal - a.node.position
-		if dir.length() > 0.1:
-			a.node.rotation.y = atan2(dir.x, dir.z)
-			a.node.position = a.node.position.move_toward(a.goal, 1.8 * delta)
+	ecology.move(delta)
 
 func advance_simulation(seconds: float):
 	# Split large frames at hour boundaries; fast-forward uses identical rules.
@@ -407,22 +401,8 @@ func simulate_hour():
 		if selected == u.id:
 			selected = -1
 	population.tick()
-	update_fauna()
+	ecology.tick()
 	refresh_ui()
-
-func update_fauna():
-	# Minimal alien population loop; food chains are intentionally deferred.
-	if fauna.size() >= 20 or hour % 24 != 0:
-		return
-	for a in fauna:
-		if not a.female or hour - a.born < 48 or hour - a.last_birth < 96:
-			continue
-		for b in fauna:
-			if not b.female and hour - b.born >= 48 and a.node.position.distance_to(b.node.position) < 16:
-				spawn_alien(cell_of(a.node.position))
-				a.last_birth = hour
-				message("Uma criatura alienígena nasceu.")
-				return
 
 func setup_ui():
 	var canvas = CanvasLayer.new()
@@ -482,6 +462,16 @@ func setup_ui():
 	job_picker.item_selected.connect(set_job_preference)
 	job_picker.disabled = true
 	details.add_child(job_picker)
+	feed_button = Button.new()
+	feed_button.text = "Oferecer alimento (2 comida)"
+	feed_button.pressed.connect(feed_selected)
+	feed_button.visible = false
+	details.add_child(feed_button)
+	collect_button = Button.new()
+	collect_button.text = "Recolher ovos"
+	collect_button.pressed.connect(collect_selected)
+	collect_button.visible = false
+	details.add_child(collect_button)
 	family_button = Button.new()
 	family_button.text = "Registro genealógico"
 	family_button.pressed.connect(open_family)
@@ -570,6 +560,14 @@ func set_job_preference(index: int):
 			refresh_ui()
 			return
 
+func feed_selected():
+	ecology.feed(ecology.find_animal(selected_animal))
+	refresh_ui()
+
+func collect_selected():
+	ecology.collect(ecology.find_animal(selected_animal))
+	refresh_ui()
+
 func select_build(kind: String):
 	build_mode = "" if build_mode == kind else kind
 	for k in build_buttons:
@@ -586,9 +584,21 @@ func refresh_ui():
 	if not is_instance_valid(stock_label):
 		return
 	stock_label.text = "Metal %d  |  Comida %d  |  Água %d  |  O2 %d" % [int(stocks.metal), int(stocks.food), int(stocks.water), int(stocks.oxygen)]
-	status_label.text = "DIA %02d  /  %02d:00  /  %sx\nPopulação: %d / %d\nEnergia: %d / %d\nConstruções: %d  |  Fauna: %d\nOperadores no posto: %d\nEntregas: %d M / %d C / %d A\nNascimentos: %d | Óbitos: %d\nGestações: %d\nSemente: %d" % [int(hour / DAY) + 1, hour % DAY, str(speed), units.size(), count_kind("home") * 6, power, demand, buildings.size(), fauna.size(), labor.staffed_count(), int(labor.delivered.metal), int(labor.delivered.food), int(labor.delivered.water), population.births, population.deaths, population.pregnancies(), seed_value]
-	inspect_label.text = "\nSelecione um colono ou construção."
+	status_label.text = "DIA %02d  /  %02d:00  /  %sx\nPopulação: %d / %d\nEnergia: %d / %d\nConstruções: %d | Fauna: %d\nOperadores no posto: %d\nEntregas: %d M / %d C / %d A\nNascimentos: %d | Óbitos: %d\nGestações: %d\nSemente: %d" % [int(hour / DAY) + 1, hour % DAY, str(speed), units.size(), count_kind("home") * 6, power, demand, buildings.size(), fauna.size(), labor.staffed_count(), int(labor.delivered.metal), int(labor.delivered.food), int(labor.delivered.water), population.births, population.deaths, population.pregnancies(), seed_value]
+	status_label.text += "\nFlutuantes: %d (%d dom.) | Pred.: %d\nFauna: +%d / -%d | Ovos: %d" % [ecology.count_species("grazer"), ecology.count_species("grazer", true), ecology.count_species("predator"), ecology.births, ecology.deaths, ecology.eggs_collected]
+	inspect_label.text = "\nSelecione um colono, construção ou animal."
 	job_picker.disabled = true
+	feed_button.visible = false
+	collect_button.visible = false
+	var animal = ecology.find_animal(selected_animal)
+	if not animal.is_empty():
+		inspect_label.text = ecology.inspect(animal)
+		feed_button.visible = animal.species == "grazer"
+		feed_button.disabled = not ecology.can_feed(animal)
+		collect_button.visible = animal.domestic
+		collect_button.disabled = not ecology.can_collect(animal)
+	elif ecology.plants.has(selected_plant):
+		inspect_label.text = "\nVegetação alienígena\nBiomassa: %.1f / %.1f\nRegenera naturalmente." % [ecology.plants[selected_plant].biomass, Ecology.PLANT_MAX]
 	if buildings.has(selected_site):
 		var b = buildings[selected_site]
 		var staff = labor.reserved(selected_site, "work")
@@ -638,6 +648,8 @@ func _unhandled_input(event):
 		else:
 			selected = -1
 			selected_site = Labor.NONE
+			selected_animal = -1
+			selected_plant = Ecology.NONE
 			refresh_ui()
 	if event is InputEventMouseButton and event.pressed:
 		match event.button_index:
@@ -656,13 +668,24 @@ func _unhandled_input(event):
 					var best = 2.0
 					selected = -1
 					selected_site = Labor.NONE
+					selected_animal = -1
+					selected_plant = Ecology.NONE
 					for u in units:
 						var d = p.distance_to(u.node.position)
 						if d < best:
 							selected = u.id
 							best = d
-					if selected == -1 and buildings.has(cell_of(p)):
-						selected_site = cell_of(p)
+					for a in fauna:
+						var d = ecology.ground_distance(p, a.node.position)
+						if d < best:
+							selected = -1
+							selected_animal = a.id
+							best = d
+					if selected == -1 and selected_animal == -1:
+						if buildings.has(cell_of(p)):
+							selected_site = cell_of(p)
+						elif ecology.plants.has(cell_of(p)):
+							selected_plant = cell_of(p)
 					refresh_ui()
 
 func _process(delta):
