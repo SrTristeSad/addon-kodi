@@ -208,3 +208,13 @@ Os 18 testes da versão 0.19 passaram (GitHub Actions 48995886014).
 - Mecanismos auxiliares animados em mineradoras, extratores, geradores, oficinas e controle de rover, vinculados ao estado operacional existente. Não modificam os modelos importados.
 - O controle de efeitos visuais também desativa ferramentas, luzes e mecanismos. Não há alteração da economia, navegação, RNG ou esquema de salvamento.
 - Novo teste detail_visual_smoke: encaixe em esqueleto sintético, troca EVA, atividade, iluminação, ausência de efeitos no estado salvo e limpeza após recarregar. Os 19 testes da 0.20 passaram no GitHub Actions (48996241610); a 0.21 necessita validação de execução e gráfica.
+
+
+## 0.22 — Relevo planetário
+
+- Nova malha de terreno determinística, gerada pela semente e com alturas reais: planalto de pouso, colinas, bacia de impacto com borda elevada e montanhas distantes. A malha e a interpolação triangular são compartilhadas por colonos, robôs, fauna e seleção com o mouse. A poeira também acompanha a superfície.
+- Construções novas exigem uma superfície aproximadamente nivelada; módulos contíguos não podem ter desnível acima de 0,12 m. O planalto central permanece plano e contém todos os edifícios iniciais e a jazida garantida. Não há terraplanagem nem rampas ainda.
+- Vegetação decorativa distribuída em agrupamentos de ruído, dois modelos de jazida cristalina e coloração de acordo com elevação. As reservas, custos e regras econômicas não mudaram.
+- Formato de save 16: novas partidas têm relevo completo. Partidas anteriores preservam sua área jogável plana, com montanhas somente ao redor, evitando alterar posições, caminhos e módulos construídos. Não é necessário reiniciar para carregar uma partida antiga; para experimentar o relevo completo, inicie uma nova.
+- O terreno continua sendo uma grade lógica para navegação (não uma simulação física de inclinação). A velocidade horizontal e consumo de bateria são preservados. As regiões secundárias ainda usam o terreno anterior.
+- Teste `terrain_smoke.gd`: determinismo, planalto, bacia e elevação, restrições de construção, seleção, locomoção, conservação de RNG e migração.

@@ -17,6 +17,7 @@ const Settlements = preload("res://scripts/settlements.gd")
 const RegionView = preload("res://scripts/region_view.gd")
 const VisualActivity = preload("res://scripts/visual_activity.gd")
 const DetailVisual = preload("res://scripts/detail_visual.gd")
+const PlanetTerrain = preload("res://scripts/planet_terrain.gd")
 const CELL = 4.0
 const RADIUS = 12
 const DAY = 24
@@ -45,6 +46,8 @@ const BUILD = {
 	"expedition": ["Controle de rover", 22, "space/satelliteDish_large.glb", Color("9bafcf")],
 	"landing_pad": ["Plataforma de pouso", 20, "space/platform_large.glb", Color("8198a6")],
 }
+var planet_terrain = PlanetTerrain.new()
+var relief_enabled = true # Legacy saves retain their original flat playable terrain.
 var exploration = Exploration.new()
 var region_view = RegionView.new()
 var activity = VisualActivity.new()
@@ -249,23 +252,27 @@ func terrain_color(noise: FastNoiseLite, point: Vector3) -> Color:
 	return tint.lerp(Color("d0a17c"), smoothstep(0.62, 0.88, n)).darkened(fine * 0.10)
 
 func generate_land(scatter: bool = true):
+	planet_terrain.generate(seed_value, relief_enabled)
 	var backdrop = primitive(Vector3(150, 0.5, 150), Color("76635f"), world)
-	backdrop.position.y = -0.32
+	backdrop.position.y = -4.0
 	var noise = FastNoiseLite.new()
 	noise.seed = seed_value
 	noise.frequency = 0.045
-	# Continuous colored ground. Navigation remains on the original flat grid.
+	# Continuous triangulated ground; all actors sample the same heightfield.
 	var surface = SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for x in range(-26, 26):
-		for z in range(-26, 26):
-			var a = Vector3(x * 2.0, -0.045, z * 2.0)
+	for x in range(-37, 37):
+		for z in range(-37, 37):
+			var a = Vector3(x * 2.0, 0, z * 2.0)
 			var b = a + Vector3(2, 0, 0)
 			var c = a + Vector3(0, 0, 2)
 			var d = a + Vector3(2, 0, 2)
 			for point in [a, b, c, b, d, c]:
-				surface.set_normal(Vector3.UP)
-				surface.set_color(terrain_color(noise, point))
+				point.y = ground_height(point.x, point.z)
+				surface.set_normal(planet_terrain.normal_at(point.x, point.z))
+				var tint = terrain_color(noise, point)
+				tint = tint.lightened(maxf(0.0, point.y) * 0.035).darkened(maxf(0.0, -point.y) * 0.08)
+				surface.set_color(tint)
 				surface.add_vertex(point)
 	var terrain = MeshInstance3D.new()
 	terrain.name = "ContinuousTerrain"
@@ -285,7 +292,7 @@ func generate_land(scatter: bool = true):
 			var chance = rng.randf()
 			if chance < 0.035:
 				place_deposit(p, rng.randi_range(55, 120))
-			elif chance < 0.09:
+			elif chance < 0.07 + 0.06 * smoothstep(-0.35, 0.35, noise.get_noise_2d(x * CELL + 70.0, z * CELL - 110.0)):
 				var options = ROCKS if chance < 0.07 else FLORA
 				var pick = posmod(seed_value + x * 173 + z * 347, options.size())
 				place_decoration(p, options[pick], rng.randf_range(1.0, 2.8), rng.randf_range(0, TAU))
@@ -299,10 +306,14 @@ func generate_land(scatter: bool = true):
 			var radial = Vector3(cos(angle), 0, sin(angle))
 			var rock = make_model(ROCKS[posmod(seed_value + i, 5)], 6.0 + float(i % 4) * 2.0, Color("716b79"))
 			rock.position = radial * 57.0
+			rock.position.y = ground_height(rock.position.x, rock.position.z)
 			rock.rotation.y = angle
 
 func place_deposit(p: Vector2i, amount: float):
-	var model = make_model("space/rock_crystals.glb", 2.2, Color("91cee0"))
+	var ore_models = ["space/rock_crystals.glb", "space/rock_crystalsLargeA.glb"]
+	var variant = posmod(seed_value + p.x * 173 + p.y * 347, ore_models.size())
+	var model = make_model(ore_models[variant], 2.2, Color("91cee0"))
+	model.rotation.y = float(posmod(seed_value + p.x * 67 + p.y * 31, 360)) * PI / 180.0
 	model.position = position_of(p)
 	deposits[p] = {"amount": amount, "node": model}
 	set_obstacle(p, true)
@@ -356,8 +367,11 @@ func mesh_bounds(node: Node, relative: Node3D) -> AABB:
 			found = true
 	return result
 
+func ground_height(x: float, z: float) -> float:
+	return planet_terrain.height_at(x, z)
+
 func position_of(p: Vector2i) -> Vector3:
-	return Vector3(p.x * CELL, 0, p.y * CELL)
+	return Vector3(p.x * CELL, ground_height(p.x * CELL, p.y * CELL), p.y * CELL)
 
 func cell_of(p: Vector3) -> Vector2i:
 	return Vector2i(roundi(p.x / CELL), roundi(p.z / CELL))
@@ -404,6 +418,12 @@ func build_problem(p: Vector2i, kind: String) -> String:
 		return "Fora do mapa."
 	if not free_cell(p) or ecology.plants.has(p):
 		return "Célula ocupada. Escolha um espaço livre."
+	if not planet_terrain.level_site(position_of(p), CELL):
+		return "Terreno inclinado. Escolha uma área nivelada."
+	if kind in Habitat.ROOM_KINDS:
+		for off in Labor.DIRECTIONS:
+			if habitat.is_room(p + off) and absf(position_of(p).y - position_of(p + off).y) > PlanetTerrain.MAX_BUILD_VARIATION:
+				return "Módulos adjacentes precisam estar no mesmo nível."
 	if kind == "corridor" and not habitat.attached_to_room(p):
 		return "O corredor precisa tocar um módulo pressurizado."
 	if kind == "mine" and not deposits.has(ore_near(p)):
@@ -524,6 +544,7 @@ func walk_units(delta: float):
 		while remaining > 0.0001 and not u.path.is_empty():
 			var dest = position_of(u.path[0])
 			var dir = dest - u.node.position
+			dir.y = 0.0
 			var distance = dir.length()
 			if distance < 0.001:
 				u.node.position = dest
@@ -531,7 +552,9 @@ func walk_units(delta: float):
 				continue
 			u.node.rotation.y = lerp_angle(u.node.rotation.y, atan2(dir.x, dir.z), minf(delta * 8, 1))
 			var step = minf(remaining, distance)
-			u.node.position = u.node.position.move_toward(dest, step)
+			var moved = u.node.position + dir.normalized() * step
+			moved.y = ground_height(moved.x, moved.z)
+			u.node.position = moved
 			remaining -= step
 			if robotic:
 				u.battery = maxf(0.0, u.battery - step * 0.45)
@@ -1079,7 +1102,7 @@ func mouse_ground() -> Vector3:
 	var screen = get_viewport().get_mouse_position()
 	var origin = camera.project_ray_origin(screen)
 	var direction = camera.project_ray_normal(screen)
-	return origin + direction * (-origin.y / direction.y)
+	return planet_terrain.pick(origin, direction)
 
 func _unhandled_input(event):
 	if region_view.active != "":
@@ -1120,7 +1143,7 @@ func _unhandled_input(event):
 					selected_animal = -1
 					selected_plant = Ecology.NONE
 					for u in units + robots.actors:
-						var d = p.distance_to(u.node.position)
+						var d = ecology.ground_distance(p, u.node.position)
 						if d < best:
 							selected = u.id
 							best = d
@@ -1163,6 +1186,9 @@ func _process(delta):
 	if cursor.visible:
 		var p = cell_of(mouse_ground())
 		cursor.position = position_of(p) + Vector3(0, 0.08, 0)
+		for dx in [-2.0, 2.0]:
+			for dz in [-2.0, 2.0]:
+				cursor.position.y = maxf(cursor.position.y, ground_height(p.x * CELL + dx, p.y * CELL + dz) + 0.08)
 		var problem = build_problem(p, build_mode)
 		cursor.material_override.albedo_color = Color(0.3, 1, 0.6, 0.4) if problem.is_empty() else Color(1, 0.25, 0.2, 0.45)
 		build_hint.text = BUILD[build_mode][0] + ": local válido" if problem.is_empty() else problem

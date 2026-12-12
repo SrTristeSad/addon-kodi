@@ -99,6 +99,7 @@ func update(delta: float):
 			for i in range(dust.get_child_count()):
 				var streak = dust.get_child(i) as Node3D
 				streak.position = Vector3(fposmod(float(i * 17) + wind_time, 100.0) - 50.0, 0.18 + float(i % 7) * 0.28, float(posmod(i * 31, 100)) - 50.0)
+				streak.position.y += colony.ground_height(streak.position.x, streak.position.z)
 	phase = fposmod(phase + maxf(0.0, delta) * 3.0, TAU)
 	for site in indicators:
 		var item = indicators[site]

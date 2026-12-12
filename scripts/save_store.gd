@@ -2,7 +2,7 @@ extends RefCounted
 ## Local, versioned saves. Variant serialization preserves integer IDs and vectors.
 ## Only plain data is serialized; scene nodes and object deserialization are excluded.
 const MAGIC = 0x47435331
-const VERSION = 15
+const VERSION = 16
 const MAX_BYTES = 32 * 1024 * 1024
 const NUMBER = -1
 const PATHS = {"manual": "user://genesis_manual.gcs", "auto": "user://genesis_auto.gcs"}
@@ -67,7 +67,7 @@ func snapshot() -> Dictionary:
 		data.position = a.node.position
 		data.yaw = a.node.rotation.y
 		animals.append(data)
-	return {"version": VERSION, "seed": colony.seed_value, "rng_state": colony.rng.state,
+	return {"version": VERSION, "seed": colony.seed_value, "relief": colony.relief_enabled, "rng_state": colony.rng.state,
 		"hour": colony.hour, "clock": colony.clock, "next_id": colony.next_id,
 		"power": colony.power, "demand": colony.demand, "stocks": colony.stocks.duplicate(true),
 		"terrain": colony.terrain_props.duplicate(true), "buildings": buildings, "deposits": deposits,
@@ -125,7 +125,7 @@ func nonnegative(value: Dictionary) -> bool:
 	return true
 
 func upgrade_legacy(s):
-	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]:
+	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]:
 		return s
 	var migrated = s.duplicate(true)
 	if migrated.version == 1:
@@ -181,6 +181,8 @@ func upgrade_legacy(s):
 							u.path.append(destination)
 						u.path.append(site)
 						u.destination = site
+	if not migrated.has("relief"):
+		migrated.relief = false
 	migrated.version = VERSION
 	return migrated
 
@@ -189,7 +191,7 @@ func validate(s) -> String:
 		return "Formato de partida inválido."
 	if s.version != VERSION:
 		return "Versão de salvamento incompatível."
-	if not shape(s, {"seed": TYPE_INT, "rng_state": TYPE_INT, "hour": TYPE_INT, "clock": NUMBER,
+	if not shape(s, {"seed": TYPE_INT, "relief": TYPE_BOOL, "rng_state": TYPE_INT, "hour": TYPE_INT, "clock": NUMBER,
 		"next_id": TYPE_INT, "power": NUMBER, "demand": NUMBER, "stocks": TYPE_DICTIONARY,
 		"terrain": TYPE_DICTIONARY, "buildings": TYPE_DICTIONARY, "deposits": TYPE_DICTIONARY,
 		"people": TYPE_ARRAY, "plants": TYPE_DICTIONARY, "animals": TYPE_ARRAY, "robots": TYPE_ARRAY,
@@ -441,6 +443,7 @@ func restore(state: Dictionary) -> Dictionary:
 	colony.ecology.plants.clear()
 	colony.reset_grid()
 	colony.seed_value = s.seed
+	colony.relief_enabled = s.relief
 	colony.rng.seed = s.seed
 	colony.hour = s.hour
 	colony.clock = s.clock

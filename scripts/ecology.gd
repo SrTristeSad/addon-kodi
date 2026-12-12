@@ -352,15 +352,20 @@ func move(delta: float):
 				a.path.clear()
 				break
 			var direction = dest - a.node.position
+			direction.y = 0.0
 			var dist = direction.length()
 			if dist < 0.001:
+				a.node.position = dest
 				a.path.pop_front()
 				continue
 			a.node.rotation.y = lerp_angle(a.node.rotation.y, atan2(direction.x, direction.z), minf(delta * 8, 1))
 			var step = minf(budget, dist)
-			a.node.position = a.node.position.move_toward(dest, step)
+			var moved = a.node.position + direction.normalized() * step
+			moved.y = colony.ground_height(moved.x, moved.z) + spec.height
+			a.node.position = moved
 			budget -= step
 			if step >= dist - 0.001:
+				a.node.position = dest
 				a.path.pop_front()
 		var animation = spec.idle if a.path.is_empty() else spec.move
 		if a.state == "Atacando":
