@@ -1,4 +1,4 @@
-# Genesis Colony — protótipo 0.17
+# Genesis Colony — protótipo 0.18
 
 Nome provisório. Jogo offline de gerenciamento de uma colônia espacial em 3D. Projeto Godot 4.3+ (GDScript, renderizador Compatibility), pensado para PC. Não requer servidor ou dependências de terceiros.
 
@@ -175,3 +175,9 @@ Os 15 testes da versão 0.16 passaram (GitHub Actions 48991635916). Residentes p
 Nova mineradora regional (10 metal local) usa um trabalhador adulto e extrai uma unidade de metal por hora da mesma reserva finita das missões de carga. Prioridade de trabalho: suporte vital, estufa, mineração. O painel regional permite ativar abastecimento automático por posto habitado; o rover compartilhado prioriza a menor proporção de reservas vitais em relação à meta (8 ou 4 por morador, o maior). Mantém 30 unidades de cada recurso no estoque principal após debitar a carga e o custo da viagem. Não há prioridade sobre missão em curso. O painel exibe os estoques de todas as bases.
 
 Salvamento de esquema 13 migra o esquema 12 preservando moradores, estoques e missões. A simulação regional permanece agregada por hora; sem navegação individual, escola/hospital locais, viagens de famílias ou novos ecossistemas. Custos e taxas provisórios. Teste regional_autonomy_smoke incluído; execução da versão 0.17 ainda pendente.
+
+## 0.18 — Correções de interface e início de partida
+
+A versão 0.17 passou nos 16 testes do GitHub Actions. A captura do usuário mostrou a interface cortada na janela de 924×578. A barra de recursos agora tem linha própria, a lateral tem três abas roláveis e o menu de construção mostra apenas uma categoria de até seis botões por vez. O registro pode ser aberto/fechado; Centralizar retorna a câmera à base. Esc cancela a construção. Botões indisponíveis informam a causa e o cursor mostra a razão de posicionamento inválido.
+
+Se houver menos de 18 metais, nenhuma mineradora acessível com minério e nenhum transporte suficiente em curso, um adulto pode coletar 2 metais por hora manualmente de uma jazida, sem energia. A entrega continua física, e necessidades vitais e riscos interrompem a tarefa. Não há criação de metal gratuito. Salvamento de esquema 14 migra o esquema 13. Teste interface_smoke verifica agrupamento e conservação de minério. Aparência gráfica ainda requer teste no editor.

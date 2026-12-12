@@ -166,8 +166,7 @@ func refresh_ui():
 	manufacture_toggle.set_pressed_no_signal(state.fabricate)
 	for kind in colony.build_buttons:
 		var button: Button = colony.build_buttons[kind]
-		button.disabled = not can_build(kind)
-		button.tooltip_text = "Pesquisa necessária" if not unlocked(kind) else ("Requer 4 componentes entregues" if kind == "solar_array" and not can_build(kind) else "")
+		button.disabled = not can_build(kind) or colony.stocks.metal < colony.BUILD[kind][1]
+		button.tooltip_text = "Pesquisa necessária" if not unlocked(kind) else ("Metal insuficiente" if colony.stocks.metal < colony.BUILD[kind][1] else ("Componentes insuficientes" if not can_build(kind) else ""))
 		if button.disabled and colony.build_mode == kind:
-			colony.build_mode = ""
-			button.set_pressed_no_signal(false)
+			colony.select_build(kind)

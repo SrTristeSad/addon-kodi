@@ -2,7 +2,7 @@ extends RefCounted
 ## Local, versioned saves. Variant serialization preserves integer IDs and vectors.
 ## Only plain data is serialized; scene nodes and object deserialization are excluded.
 const MAGIC = 0x47435331
-const VERSION = 13
+const VERSION = 14
 const MAX_BYTES = 32 * 1024 * 1024
 const NUMBER = -1
 const PATHS = {"manual": "user://genesis_manual.gcs", "auto": "user://genesis_auto.gcs"}
@@ -125,7 +125,7 @@ func nonnegative(value: Dictionary) -> bool:
 	return true
 
 func upgrade_legacy(s):
-	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]:
+	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]:
 		return s
 	var migrated = s.duplicate(true)
 	if migrated.version == 1:
@@ -260,8 +260,10 @@ func validate(s) -> String:
 		live[u.id] = true
 		if u.variant not in ["a", "b", "c"] or not genes_valid(u.genes) or not position(u.position) or u.born > s.hour or u.generation < 0:
 			return "Aparência ou posição de colono inválida."
-		if u.task not in ["idle", "work", "deliver", "eat", "drink", "sleep", "rest", "play", "shelter", "treat", "study", "leisure", "evacuate"] or u.preference not in colony.PREFERENCES or u.stage not in ["Bebê", "Criança", "Adolescente", "Adulto", "Idoso"]:
+		if u.task not in ["idle", "work", "deliver", "eat", "drink", "sleep", "rest", "play", "shelter", "treat", "study", "leisure", "evacuate", "hand_mine"] or u.preference not in colony.PREFERENCES or u.stage not in ["Bebê", "Criança", "Adolescente", "Adulto", "Idoso"]:
 			return "Tarefa ou profissão inválida."
+		if u.task == "hand_mine" and (u.child or not cell(u.site) or absi(u.site.x - u.destination.x) + absi(u.site.y - u.destination.y) != 1):
+			return "Mineração manual inválida."
 		if not colony.defense.valid_unit(u) or (u.task == "evacuate" and s.buildings.get(u.site, "") not in colony.environment.SHELTERS):
 			return "Estado de defesa inválido."
 		if not colony.society.valid_unit(u, records) or (u.task == "study" and (not u.child or s.buildings.get(u.site, "") != "school")) or (u.task == "leisure" and s.buildings.get(u.site, "") != "core"):

@@ -162,6 +162,47 @@ func job_score(kind: String, u: Dictionary, distance: int) -> float:
 			score -= other.cargo_amount * 1.5
 	return score - distance * 1.4 + colony.society.job_bonus(u, kind)
 
+func emergency_mine(u: Dictionary) -> bool:
+	if u.child or u.get("robot", false) or colony.stocks.metal >= colony.BUILD["mine"][1]:
+		return false
+	var available = float(colony.stocks.metal)
+	for other in colony.units + colony.robots.actors:
+		if other.cargo_kind == "metal":
+			available += other.cargo_amount
+		if other.id != u.id and other.task == "hand_mine":
+			return false
+	if available >= colony.BUILD["mine"][1]:
+		return false
+	# Do not compete with functioning machinery for the same deposit.
+	for p in colony.buildings:
+		if colony.buildings[p].kind == "mine" and colony.deposits.has(colony.ore_near(p)) and not access(p, colony.cell_of(u.node.position)).is_empty():
+			return false
+	var best = {}
+	for p in colony.deposits:
+		var candidate = access(p, colony.cell_of(u.node.position))
+		if not candidate.is_empty() and (best.is_empty() or candidate.distance < best.distance):
+			best = candidate
+	if best.is_empty():
+		return false
+	return route_to(u, "hand_mine", "Coletar minério manualmente", best.dest, best.site)
+
+func hand_mine(u: Dictionary):
+	if u.child or u.get("robot", false) or not arrived(u) or not colony.deposits.has(u.site):
+		choose(u)
+		return
+	var amount = minf(2.0, colony.deposits[u.site].amount)
+	colony.deposits[u.site].amount -= amount
+	if colony.deposits[u.site].amount <= 0.001:
+		colony.deposits[u.site].node.queue_free()
+		colony.deposits.erase(u.site)
+		colony.set_obstacle(u.site, false)
+		colony.message("Uma jazida foi esgotada.")
+	u.cargo_kind = "metal"
+	u.cargo_amount += amount
+	sync_cargo(u)
+	colony.society.learn(u, "mine", 0.5)
+	choose(u)
+
 func choose(u: Dictionary):
 	if u.get("robot", false):
 		colony.robots.choose(u)
@@ -185,6 +226,8 @@ func choose(u: Dictionary):
 		var home = best_access("home", u)
 		var p = home.dest if not home.is_empty() else colony.nearest_free(Vector2i(colony.rng.randi_range(-3, 3), colony.rng.randi_range(-3, 3)))
 		route_to(u, "play", "Brincar", p)
+		return
+	if emergency_mine(u):
 		return
 	if colony.society.request_leisure(u):
 		return
@@ -215,9 +258,9 @@ func tick(u: Dictionary, efficiency: float):
 		choose(u)
 		return
 	# Urgent personal needs interrupt jobs and deliveries without deleting cargo.
-	if u.task in ["work", "deliver", "play", "treat", "study", "leisure"] and need(u, true):
+	if u.task in ["work", "deliver", "play", "treat", "study", "leisure", "hand_mine"] and need(u, true):
 		return
-	if u.task in ["work", "deliver", "play", "study", "leisure"] and colony.medicine.request(u):
+	if u.task in ["work", "deliver", "play", "study", "leisure", "hand_mine"] and colony.medicine.request(u):
 		return
 	if u.task in ["sleep", "rest"] and minf(u.food, u.water) < 18 and need(u, true, false):
 		return
@@ -250,6 +293,8 @@ func tick(u: Dictionary, efficiency: float):
 			choose(u)
 		"work":
 			work(u, efficiency)
+		"hand_mine":
+			hand_mine(u)
 		"play":
 			choose(u)
 		"study":
@@ -367,6 +412,6 @@ func animation(u: Dictionary) -> String:
 		return "walk"
 	if u.task in ["sleep", "rest", "treat", "study", "leisure"] and arrived(u):
 		return "sit"
-	if u.task == "work" and arrived(u):
+	if u.task in ["work", "hand_mine"] and arrived(u):
 		return "interact-right"
 	return "idle"

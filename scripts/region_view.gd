@@ -14,6 +14,7 @@ var post: Node3D
 var markers: Dictionary = {}
 var base_camera: Dictionary = {}
 var base_panels: Array = []
+var base_visibility: Array = []
 var panel: PanelContainer
 var summary: Label
 var buttons: Dictionary = {}
@@ -75,7 +76,9 @@ func enter(id: String) -> bool:
 		colony.select_build(colony.build_mode)
 	colony.cursor.hide()
 	colony.world.hide()
+	base_visibility.clear()
 	for item in base_panels:
+		base_visibility.append(item.visible)
 		item.hide()
 	active = id
 	scene = Node3D.new()
@@ -107,8 +110,9 @@ func leave():
 	colony.camera_pivot.rotation.y = base_camera.yaw
 	colony.camera.size = base_camera.size
 	base_camera.clear()
-	for item in base_panels:
-		item.show()
+	for i in range(base_panels.size()):
+		base_panels[i].visible = base_visibility[i]
+	base_visibility.clear()
 	panel.hide()
 
 func model(path: String, width: float, tint: Color, at: Vector3) -> Node3D:

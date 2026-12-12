@@ -100,6 +100,15 @@ var load_dialog: ConfirmationDialog
 var pending_load = "manual"
 var pending_backup = false
 var game_menu: MenuButton
+var sidebar: TabContainer
+var build_bar: GridContainer
+var build_hint: Label
+var build_category: OptionButton
+const BUILD_GROUPS = {
+	"Essenciais": ["home", "solar", "water", "oxygen", "farm", "mine"],
+	"Infraestrutura": ["corridor", "lab", "workshop", "solar_array", "school", "clinic"],
+	"Expansão e defesa": ["robot_dock", "guard_post", "turret", "expedition", "landing_pad"]
+}
 
 func _ready():
 	habitat.attach(self)
@@ -346,20 +355,31 @@ func ore_near(p: Vector2i) -> Vector2i:
 	return best
 
 func can_build(p: Vector2i, kind: String) -> bool:
-	if not BUILD.has(kind) or kind == "core" or not technology.can_build(kind):
-		return false
-	if not free_cell(p) or ecology.plants.has(p) or stocks.metal < BUILD[kind][1]:
-		return false
+	return build_problem(p, kind).is_empty()
+
+func build_problem(p: Vector2i, kind: String) -> String:
+	if not BUILD.has(kind) or kind == "core":
+		return "Construção inválida."
+	if not technology.unlocked(kind):
+		return "Pesquise a tecnologia necessária primeiro."
+	if stocks.metal < BUILD[kind][1]:
+		return "Faltam %.1f metais para %s." % [BUILD[kind][1] - stocks.metal, BUILD[kind][0]]
+	if not technology.can_build(kind):
+		return "Componentes insuficientes."
+	if not grid.region.has_point(p):
+		return "Fora do mapa."
+	if not free_cell(p) or ecology.plants.has(p):
+		return "Célula ocupada. Escolha um espaço livre."
 	if kind == "corridor" and not habitat.attached_to_room(p):
-		return false
+		return "O corredor precisa tocar um módulo pressurizado."
 	if kind == "mine" and not deposits.has(ore_near(p)):
-		return false
+		return "Construa a mineradora junto a uma jazida de minério."
 	var open_sides = 0
 	for off in Labor.DIRECTIONS:
 		if habitat.walkable(p + off):
 			open_sides += 1
 	if open_sides == 0:
-		return false
+		return "Não há acesso ao local."
 	for off in Labor.DIRECTIONS:
 		var neighbor = p + off
 		if buildings.has(neighbor) and not habitat.is_room(neighbor):
@@ -369,19 +389,21 @@ func can_build(p: Vector2i, kind: String) -> bool:
 				if (q != p and habitat.walkable(q)) or (q == p and kind in Habitat.ROOM_KINDS):
 					exits += 1
 			if exits == 0:
-				return false
+				return "A construção bloquearia o acesso a outra máquina."
 	for u in units + robots.actors:
 		if cell_of(u.node.position) == p or (not u.path.is_empty() and u.path[0] == p):
-			return false
-	for a in fauna:
-		if a.species == "predator" and cell_of(a.node.position) == p:
-			return false
-	return true
+			return "Aguarde o colono ou robô sair da célula."
+	for animal in fauna:
+		if animal.species == "predator" and cell_of(animal.node.position) == p:
+			return "Há um predador na célula."
+	return ""
 
 func place_building(p: Vector2i, kind: String, initial: bool = false):
-	if not initial and not can_build(p, kind):
-		message("Local inválido, recursos insuficientes ou tecnologia bloqueada.")
-		return
+	if not initial:
+		var problem = build_problem(p, kind)
+		if not problem.is_empty():
+			message(problem)
+			return
 	var data = BUILD[kind]
 	var model = make_model(data[2], 3.35 if kind not in ["solar", "solar_array"] else (2.9 if kind == "solar" else 3.6), data[3])
 	model.position = position_of(p)
@@ -537,6 +559,28 @@ func simulate_hour():
 	if autosave_enabled and hour % DAY == 0:
 		save_game("auto", false)
 
+func sidebar_page(title: String) -> VBoxContainer:
+	var scroll = ScrollContainer.new()
+	scroll.name = title
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sidebar.add_child(scroll)
+	var content = VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(content)
+	return content
+
+func show_build_category(index: int):
+	if build_mode != "":
+		select_build(build_mode)
+	var groups = BUILD_GROUPS.values()
+	for kind in build_buttons:
+		build_buttons[kind].visible = kind in groups[index]
+	build_hint.text = "Escolha uma construção. Clique em uma célula livre."
+
+func center_camera():
+	camera_pivot.position = Vector3.ZERO
+	camera.size = 42.0
+
 func setup_ui():
 	var canvas = CanvasLayer.new()
 	add_child(canvas)
@@ -545,7 +589,7 @@ func setup_ui():
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var theme = Theme.new()
-	theme.default_font_size = 17
+	theme.default_font_size = 15
 	var panel_style = StyleBoxFlat.new()
 	panel_style.bg_color = Color(0.055, 0.085, 0.13, 0.94)
 	panel_style.border_color = Color("4a7585")
@@ -563,16 +607,21 @@ func setup_ui():
 	top.offset_left = 12
 	top.offset_right = -12
 	top.offset_top = 12
+	var top_column = VBoxContainer.new()
+	top.add_child(top_column)
 	var top_row = HBoxContainer.new()
-	top.add_child(top_row)
+	top_column.add_child(top_row)
 	var heading = Label.new()
-	heading.text = "GENESIS  /  COLONY"
+	heading.text = "GENESIS COLONY"
 	heading.modulate = Color("a4e7df")
 	top_row.add_child(heading)
 	stock_label = Label.new()
 	stock_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stock_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	top_row.add_child(stock_label)
+	top_column.add_child(stock_label)
+	var top_spacer = Control.new()
+	top_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_row.add_child(top_spacer)
 	for s in [0, 1, 2, 4]:
 		var button = Button.new()
 		button.text = "II" if s == 0 else str(s) + "x"
@@ -599,16 +648,23 @@ func setup_ui():
 	root.add_child(load_dialog)
 	var info = PanelContainer.new()
 	root.add_child(info)
-	info.position = Vector2(12, 78)
-	info.custom_minimum_size.x = 270
-	var details = VBoxContainer.new()
-	info.add_child(details)
+	info.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	info.offset_left = 12
+	info.offset_right = 300
+	info.offset_top = 94
+	info.offset_bottom = -152
+	sidebar = TabContainer.new()
+	info.add_child(sidebar)
+	var overview = sidebar_page("Colônia")
 	status_label = Label.new()
-	details.add_child(status_label)
+	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	overview.add_child(status_label)
+	var details = sidebar_page("Seleção")
 	inspect_label = Label.new()
-	inspect_label.custom_minimum_size.x = 245
+	inspect_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	details.add_child(inspect_label)
 	job_picker = OptionButton.new()
+	job_picker.fit_to_longest_item = false
 	for title in ["Prioridade: automática", "Prioridade: agricultura", "Prioridade: água", "Prioridade: oxigênio", "Prioridade: mineração", "Prioridade: pesquisa", "Prioridade: fabricação", "Prioridade: medicina", "Prioridade: educação", "Prioridade: defesa", "Prioridade: exploração"]:
 		job_picker.add_item(title)
 	job_picker.item_selected.connect(set_job_preference)
@@ -636,34 +692,35 @@ func setup_ui():
 		refresh_ui())
 	robot_rescue_button.visible = false
 	details.add_child(robot_rescue_button)
+	var management = sidebar_page("Gestão")
 	family_button = Button.new()
 	family_button.text = "Registro genealógico"
 	family_button.pressed.connect(open_family)
-	details.add_child(family_button)
+	management.add_child(family_button)
 	var cutaway_button = CheckButton.new()
 	cutaway_button.text = "Mostrar interiores"
 	cutaway_button.button_pressed = habitat.cutaway
 	cutaway_button.toggled.connect(habitat.set_cutaway)
-	details.add_child(cutaway_button)
+	management.add_child(cutaway_button)
 	var research_button = Button.new()
 	research_button.text = "Pesquisa e fabricação"
 	research_button.pressed.connect(technology.open_window)
-	details.add_child(research_button)
+	management.add_child(research_button)
 	technology.create_ui(root)
 	var society_button = Button.new()
 	society_button.text = "Sociedade e habilidades"
 	society_button.pressed.connect(society.open_window)
-	details.add_child(society_button)
+	management.add_child(society_button)
 	society.create_ui(root)
 	var trade_button = Button.new()
 	trade_button.text = "Comércio espacial"
 	trade_button.pressed.connect(trade.open_window)
-	details.add_child(trade_button)
+	management.add_child(trade_button)
 	trade.create_ui(root)
 	var exploration_button = Button.new()
 	exploration_button.text = "Exploração planetária"
 	exploration_button.pressed.connect(exploration.open_window)
-	details.add_child(exploration_button)
+	management.add_child(exploration_button)
 	exploration.create_ui(root)
 	settlements.create_ui(root)
 	family_window = AcceptDialog.new()
@@ -684,23 +741,56 @@ func setup_ui():
 	log_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	log_panel.offset_left = -310
 	log_panel.offset_right = -12
-	log_panel.offset_top = 78
+	log_panel.offset_top = 94
 	log_label = Label.new()
 	log_label.custom_minimum_size.x = 268
 	log_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	log_panel.add_child(log_label)
+	log_panel.hide()
+	var log_toggle = Button.new()
+	log_toggle.text = "Registro"
+	log_toggle.pressed.connect(func():
+		if region_view.active == "":
+			log_panel.visible = not log_panel.visible)
+	top_row.add_child(log_toggle)
+	var center = Button.new()
+	center.text = "Centralizar"
+	center.pressed.connect(center_camera)
+	top_row.add_child(center)
 	var bottom = PanelContainer.new()
 	root.add_child(bottom)
 	bottom.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	bottom.offset_left = 12
 	bottom.offset_right = -12
 	bottom.offset_bottom = -12
-	bottom.offset_top = -168
+	bottom.offset_top = -132
 	var column = VBoxContainer.new()
 	bottom.add_child(column)
-	var bar = GridContainer.new()
-	bar.columns = 6
-	column.add_child(bar)
+	var tools_row = HBoxContainer.new()
+	column.add_child(tools_row)
+	build_category = OptionButton.new()
+	for group in BUILD_GROUPS:
+		build_category.add_item(group)
+	build_category.item_selected.connect(show_build_category)
+	tools_row.add_child(build_category)
+	build_hint = Label.new()
+	build_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	build_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	tools_row.add_child(build_hint)
+	var collapse = Button.new()
+	collapse.text = "Ocultar"
+	collapse.toggle_mode = true
+	tools_row.add_child(collapse)
+	build_bar = GridContainer.new()
+	build_bar.columns = 6
+	column.add_child(build_bar)
+	collapse.toggled.connect(func(hidden):
+		build_bar.visible = not hidden
+		collapse.text = "Construir" if hidden else "Ocultar"
+		bottom.offset_top = -64 if hidden else -132
+		info.offset_bottom = -84 if hidden else -152
+		if hidden and build_mode != "":
+			select_build(build_mode))
 	for kind in BUILD:
 		if kind == "core":
 			continue
@@ -709,13 +799,9 @@ func setup_ui():
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.toggle_mode = true
 		b.pressed.connect(select_build.bind(kind))
-		bar.add_child(b)
+		build_bar.add_child(b)
 		build_buttons[kind] = b
-	var hint = Label.new()
-	hint.text = "WASD / setas: câmera  •  Q/E: girar  •  roda: zoom  •  clique: construir ou selecionar  •  Esc / botão direito: cancelar"
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.modulate = Color("afc2d4")
-	column.add_child(hint)
+	show_build_category(0)
 	region_view.create_ui(root, [info, log_panel, bottom])
 
 func save_game(slot: String = "manual", notify: bool = true) -> bool:
@@ -807,11 +893,13 @@ func collect_selected():
 	refresh_ui()
 
 func select_build(kind: String):
-	if build_mode != kind and not technology.can_build(kind):
+	if build_mode != kind and (not technology.can_build(kind) or stocks.metal < BUILD[kind][1]):
 		return
 	build_mode = "" if build_mode == kind else kind
 	for k in build_buttons:
 		build_buttons[k].set_pressed_no_signal(k == build_mode)
+	if is_instance_valid(build_hint):
+		build_hint.text = "Escolha uma construção. Esc cancela." if build_mode.is_empty() else BUILD[build_mode][0] + ": escolha o local (Esc cancela)."
 
 func message(value: String):
 	events.push_front(value)
@@ -830,6 +918,7 @@ func refresh_ui():
 	exploration.refresh_ui()
 	region_view.refresh()
 	settlements.refresh_ui()
+	stock_label.modulate = Color("ffd092") if stocks.metal < BUILD["mine"][1] else Color.WHITE
 	status_label.text = "DIA %02d  /  %02d:00  /  %sx\nPopulação: %d / %d\nEnergia: %d / %d\nConstruções: %d | Fauna: %d\nOperadores no posto: %d\nEntregas: %d M / %d C / %d A\nNascimentos: %d | Óbitos: %d\nGestações: %d\nSemente: %d" % [int(hour / DAY) + 1, hour % DAY, str(speed), units.size(), count_kind("home") * 6, power, demand, buildings.size(), fauna.size(), labor.staffed_count(), int(labor.delivered.metal), int(labor.delivered.food), int(labor.delivered.water), population.births, population.deaths, population.pregnancies(), seed_value]
 	status_label.text += "\nFlutuantes: %d (%d dom.) | Pred.: %d\nFauna: +%d / -%d | Ovos: %d" % [ecology.count_species("grazer"), ecology.count_species("grazer", true), ecology.count_species("predator"), ecology.births, ecology.deaths, ecology.eggs_collected]
 	status_label.text += "\nRobôs: %d / %d" % [robots.actors.size(), count_kind("robot_dock") * 2]
@@ -839,6 +928,8 @@ func refresh_ui():
 	status_label.text += "\n" + exploration.status()
 	status_label.text += "\nMoradores regionais: %d" % settlements.residents.size()
 	status_label.text += "\n" + environment.describe()
+	if stocks.metal < BUILD["mine"][1]:
+		status_label.text += "\n\nMetal baixo: mineração manual de emergência disponível."
 	inspect_label.text = "\nSelecione um colono, construção ou animal."
 	job_picker.disabled = true
 	feed_button.visible = false
@@ -856,6 +947,8 @@ func refresh_ui():
 		collect_button.disabled = not ecology.can_collect(animal)
 	elif ecology.plants.has(selected_plant):
 		inspect_label.text = "\nVegetação alienígena\nBiomassa: %.1f / %.1f\nRegenera naturalmente." % [ecology.plants[selected_plant].biomass, Ecology.PLANT_MAX]
+	if deposits.has(selected_site):
+		inspect_label.text = "\nJazida de minério\nReserva: %.1f metais\nConstrua uma mineradora perto.\nCom pouco metal, um adulto pode coletar manualmente." % deposits[selected_site].amount
 	if buildings.has(selected_site):
 		var b = buildings[selected_site]
 		var staff = labor.reserved(selected_site, "work")
@@ -986,10 +1079,12 @@ func _unhandled_input(event):
 							selected_animal = a.id
 							best = d
 					if selected == -1 and selected_animal == -1:
-						if buildings.has(cell_of(p)):
+						if buildings.has(cell_of(p)) or deposits.has(cell_of(p)):
 							selected_site = cell_of(p)
 						elif ecology.plants.has(cell_of(p)):
 							selected_plant = cell_of(p)
+					if selected != -1 or selected_animal != -1 or selected_site != Labor.NONE or selected_plant != Ecology.NONE:
+						sidebar.current_tab = 1
 					refresh_ui()
 
 func _process(delta):
@@ -1014,7 +1109,9 @@ func _process(delta):
 	if cursor.visible:
 		var p = cell_of(mouse_ground())
 		cursor.position = position_of(p) + Vector3(0, 0.08, 0)
-		cursor.material_override.albedo_color = Color(0.3, 1, 0.6, 0.4) if can_build(p, build_mode) else Color(1, 0.25, 0.2, 0.45)
+		var problem = build_problem(p, build_mode)
+		cursor.material_override.albedo_color = Color(0.3, 1, 0.6, 0.4) if problem.is_empty() else Color(1, 0.25, 0.2, 0.45)
+		build_hint.text = BUILD[build_mode][0] + ": local válido" if problem.is_empty() else problem
 	if speed == 0 or (is_instance_valid(load_dialog) and load_dialog.visible):
 		return
 	advance_simulation(delta * speed)
