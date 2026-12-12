@@ -2,7 +2,7 @@ extends RefCounted
 ## Local, versioned saves. Variant serialization preserves integer IDs and vectors.
 ## Only plain data is serialized; scene nodes and object deserialization are excluded.
 const MAGIC = 0x47435331
-const VERSION = 9
+const VERSION = 10
 const MAX_BYTES = 32 * 1024 * 1024
 const NUMBER = -1
 const PATHS = {"manual": "user://genesis_manual.gcs", "auto": "user://genesis_auto.gcs"}
@@ -71,7 +71,7 @@ func snapshot() -> Dictionary:
 		"hour": colony.hour, "clock": colony.clock, "next_id": colony.next_id,
 		"power": colony.power, "demand": colony.demand, "stocks": colony.stocks.duplicate(true),
 		"terrain": colony.terrain_props.duplicate(true), "buildings": buildings, "deposits": deposits,
-		"technology": colony.technology.state.duplicate(true), "trade": colony.trade.state.duplicate(true),
+		"technology": colony.technology.state.duplicate(true), "trade": colony.trade.state.duplicate(true), "exploration": colony.exploration.state.duplicate(true),
 		"people": people, "plants": plants, "animals": animals, "robots": robots,
 		"population": {"records": colony.population.records.duplicate(true), "births": colony.population.births,
 			"deaths": colony.population.deaths, "history": colony.population.family_history.duplicate(true)},
@@ -125,7 +125,7 @@ func nonnegative(value: Dictionary) -> bool:
 	return true
 
 func upgrade_legacy(s):
-	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4, 5, 6, 7, 8]:
+	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4, 5, 6, 7, 8, 9]:
 		return s
 	var migrated = s.duplicate(true)
 	if migrated.version == 1:
@@ -151,7 +151,9 @@ func upgrade_legacy(s):
 			if typeof(u) == TYPE_DICTIONARY:
 				if migrated.version <= 7:
 					colony.society.init_unit(u)
-				colony.defense.init_unit(u)
+				if migrated.version <= 8:
+					colony.defense.init_unit(u)
+	migrated.exploration = colony.exploration.fresh_state()
 	if migrated.version <= 3 and typeof(migrated.get("people")) == TYPE_ARRAY:
 		for u in migrated.people:
 			if typeof(u) == TYPE_DICTIONARY:
@@ -180,12 +182,14 @@ func validate(s) -> String:
 		"terrain": TYPE_DICTIONARY, "buildings": TYPE_DICTIONARY, "deposits": TYPE_DICTIONARY,
 		"people": TYPE_ARRAY, "plants": TYPE_DICTIONARY, "animals": TYPE_ARRAY, "robots": TYPE_ARRAY,
 		"population": TYPE_DICTIONARY, "labor": TYPE_DICTIONARY, "ecology": TYPE_DICTIONARY,
-		"camera": TYPE_DICTIONARY, "events": TYPE_ARRAY, "autosave": TYPE_BOOL, "technology": TYPE_DICTIONARY, "trade": TYPE_DICTIONARY}):
+		"camera": TYPE_DICTIONARY, "events": TYPE_ARRAY, "autosave": TYPE_BOOL, "technology": TYPE_DICTIONARY, "trade": TYPE_DICTIONARY, "exploration": TYPE_DICTIONARY}):
 		return "Dados da colônia incompletos."
 	if s.hour < 0 or s.clock < 0 or s.clock >= 1.0 or s.next_id < 0 or s.power < 0 or s.demand < 0:
 		return "Relógio ou contadores inválidos."
 	if not shape(s.stocks, {"metal": NUMBER, "food": NUMBER, "water": NUMBER, "oxygen": NUMBER, "components": NUMBER, "medicine": NUMBER}) or not nonnegative(s.stocks):
 		return "Estoque inválido."
+	if not colony.exploration.valid_state(s.exploration, s.buildings):
+		return "Exploração inválida."
 	if not colony.trade.valid_state(s.trade, s.buildings, s.hour):
 		return "Comércio inválido."
 	if not colony.technology.valid_state(s.technology):
@@ -428,6 +432,7 @@ func restore(state: Dictionary) -> Dictionary:
 	colony.stocks = s.stocks
 	colony.technology.state = s.technology
 	colony.trade.state = s.trade
+	colony.exploration.state = s.exploration
 	colony.events = s.events
 	colony.autosave_enabled = s.autosave
 	colony.population.records = s.population.records
@@ -505,6 +510,7 @@ func restore(state: Dictionary) -> Dictionary:
 	colony.family_window.hide()
 	colony.technology.close_window()
 	colony.trade.window.hide()
+	colony.exploration.window.hide()
 	colony.society.window.hide()
 	var popup = colony.game_menu.get_popup()
 	popup.set_item_checked(popup.get_item_index(5), colony.autosave_enabled)

@@ -3,7 +3,7 @@ extends RefCounted
 ## cannot leave stale locks. Cargo is credited only at the command center.
 const NONE = Vector2i(999, 999)
 const DIRECTIONS = [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]
-const JOBS = {"farm": ["food", 4.0], "water": ["water", 5.0], "oxygen": ["oxygen", 4.5], "mine": ["metal", 3.0], "lab": ["science", 2.0], "workshop": ["components", 1.5], "clinic": ["medicine", 1.0], "school": ["education", 1.0], "guard_post": ["defense", 1.0]}
+const JOBS = {"farm": ["food", 4.0], "water": ["water", 5.0], "oxygen": ["oxygen", 4.5], "mine": ["metal", 3.0], "lab": ["science", 2.0], "workshop": ["components", 1.5], "clinic": ["medicine", 1.0], "school": ["education", 1.0], "guard_post": ["defense", 1.0], "expedition": ["survey", 1.0]}
 const NAMES = {"food": "comida", "water": "água", "oxygen": "O2", "metal": "metal", "components": "componentes"}
 var colony
 var delivered = {"food": 0.0, "water": 0.0, "metal": 0.0, "components": 0.0}
@@ -125,6 +125,8 @@ func deliver(u: Dictionary) -> bool:
 
 func job_score(kind: String, u: Dictionary, distance: int) -> float:
 	# A teaching job is scored per school by choose(), using its reserved seats.
+	if kind == "expedition":
+		return -INF # scored for the specific mission station in choose()
 	if kind == "guard_post":
 		return colony.defense.score(u, distance)
 	if kind == "school":
@@ -199,6 +201,8 @@ func choose(u: Dictionary):
 		if candidate.is_empty():
 			continue
 		var s = colony.society.teacher_score(u, p, candidate.distance) if kind == "school" else job_score(kind, u, candidate.distance)
+		if kind == "expedition":
+			s = colony.exploration.score(u, p, candidate.distance)
 		if s > score:
 			score = s
 			best = candidate
@@ -266,6 +270,12 @@ func work(u: Dictionary, efficiency: float):
 	var kind: String = colony.buildings[u.site].kind
 	if not JOBS.has(kind) or reserved(u.site, "work", u.id) > 0:
 		choose(u)
+		return
+	if kind == "expedition":
+		colony.exploration.work(u, efficiency)
+		u.work_hours += 1
+		if u.work_hours >= 4 or colony.exploration.score(u, u.site, 0) == -INF:
+			choose(u)
 		return
 	if kind == "guard_post":
 		colony.defense.work(u, efficiency)

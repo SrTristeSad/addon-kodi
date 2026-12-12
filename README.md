@@ -1,4 +1,4 @@
-# Genesis Colony — protótipo 0.13
+# Genesis Colony — protótipo 0.14
 
 Nome provisório. Jogo offline de gerenciamento de uma colônia espacial em 3D. Projeto Godot 4.3+ (GDScript, renderizador Compatibility), pensado para PC. Não requer servidor ou dependências de terceiros.
 
@@ -142,3 +142,18 @@ O hospital reutiliza o modelo de estufa, com interior provisório. Doenças não
 - Engenharia industrial desbloqueia posto de guarda (16 metal; 1 energia) e torre (24 metal + 3 componentes; 2 energia). Selecione prioridade Defesa em um adulto. O guarda recebe equipamento ao trabalhar (3 metal + 1 componente), treina até 60 XP, e cada disparo abstrato consome 1 metal. A torre usa o modelo CC0 turret_single da Kenney e atua com eficiência energética de pelo menos 50%. Nenhuma unidade ataca herbívoros.
 - O equipamento não tem ainda animação própria; alcance e consumo são abstrações de jogo, sem simulação de projéteis, obstáculos balísticos ou patrulhas. Não há equipamento para crianças ou robôs.
 - Salvamento v9 preserva equipamentos e treino, migrando v8 sem reiniciar humor, amizades ou habilidades. A suíte agora inclui defense_smoke; a versão 0.12 teve sucesso no GitHub Actions (run 48987507312).
+
+
+## 0.14 — Exploração regional
+
+Os doze testes da 0.13 passaram no GitHub Actions (run 48988173777).
+
+- Pesquise Engenharia industrial e construa Controle de rover (22 metal; 3 energia).
+- No painel Exploração planetária, monte um rover remoto (12 metal + 3 componentes).
+- Selecione Mapear em uma das três regiões. Mapeamento e transporte custam 2 metal; instalar um posto custa 16 metal + 2 componentes.
+- Um operador adulto deve estar presente no controle; prioridade de exploração disponível. A missão pausa sem energia, sem operador ou durante alerta/tempestade.
+- Planície basáltica: 6h de trabalho; 140 metal e 20 água. Vale glacial: 10h, 40 metal e 160 água. Cânion cristalino: 14h, 220 metal e 10 água. Postos exigem 4h adicionais. Carga por viagem: até 20 unidades, metal primeiro.
+- O rover entrega a carga apenas ao completar a viagem; as reservas remotas diminuem na mesma quantidade. Uma missão por vez.
+- Salvamento formato 10: rover, regiões, postos, missão, progresso e contadores; migração preserva equipamento e experiência dos guardas da 0.13.
+- Limite deliberado: regiões remotas são dados de simulação, não cenas 3D adicionais. Não há controle manual do veículo, animação de viagem, danos ao rover ou segunda base habitável. Temperaturas regionais são descritivas nesta etapa.
+- Teste adicional: `godot --headless --path . --script tests/exploration_smoke.gd`. A suíte passa a ter 13 testes; execução desta versão ainda pendente.

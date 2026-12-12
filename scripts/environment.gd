@@ -4,7 +4,7 @@ const AIR_MAX = 6.0
 const AIR_LOW = 3.0
 const BREATH = 0.23
 const REFILL = 1.6
-const SHELTERS = ["core", "home", "farm", "lab", "workshop", "corridor", "clinic", "school"]
+const SHELTERS = ["core", "home", "farm", "lab", "workshop", "corridor", "clinic", "school", "expedition"]
 var colony
 
 func attach(owner: Node3D):

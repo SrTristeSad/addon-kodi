@@ -12,6 +12,7 @@ const Medicine = preload("res://scripts/medicine.gd")
 const Trade = preload("res://scripts/trade.gd")
 const Defense = preload("res://scripts/defense.gd")
 const Society = preload("res://scripts/society.gd")
+const Exploration = preload("res://scripts/exploration.gd")
 const CELL = 4.0
 const RADIUS = 12
 const DAY = 24
@@ -32,8 +33,10 @@ const BUILD = {
 	"robot_dock": ["Estação robótica", 22, "space/machine_generator.glb", Color("d3aa54")],
 	"guard_post": ["Posto de guarda", 16, "space/machine_wireless.glb", Color("b2a18a")],
 	"turret": ["Torre defensiva", 24, "space/turret_single.glb", Color("b08065")],
+	"expedition": ["Controle de rover", 22, "alien/GeodesicDome.gltf", Color("9bafcf")],
 	"landing_pad": ["Plataforma de pouso", 20, "space/platform_large.glb", Color("8198a6")],
 }
+var exploration = Exploration.new()
 var defense = Defense.new()
 var habitat = Habitat.new()
 var robots = Robots.new()
@@ -74,7 +77,7 @@ var family_button: Button
 var family_window: AcceptDialog
 var family_picker: OptionButton
 var family_details: RichTextLabel
-const PREFERENCES = ["auto", "farm", "water", "oxygen", "mine", "lab", "workshop", "clinic", "school", "guard_post"]
+const PREFERENCES = ["auto", "farm", "water", "oxygen", "mine", "lab", "workshop", "clinic", "school", "guard_post", "expedition"]
 var seed_value = 0
 var camera_pivot: Node3D
 var camera: Camera3D
@@ -101,6 +104,7 @@ func _ready():
 	society.attach(self)
 	defense.attach(self)
 	trade.attach(self)
+	exploration.attach(self)
 	labor.attach(self)
 	environment.attach(self)
 	technology.attach(self)
@@ -476,7 +480,7 @@ func simulate_hour():
 	environment.advance_weather()
 	var daylight = hour % DAY >= 6 and hour % DAY < 18
 	power = roundi((count_kind("solar") * (12 if daylight else 5) + count_kind("solar_array") * (26 if daylight else 9)) * environment.solar_factor()) + 3
-	demand = count_kind("water") * 2 + count_kind("oxygen") * 2 + count_kind("farm") * 3 + count_kind("mine") * 2 + count_kind("lab") * 3 + count_kind("workshop") * 4 + count_kind("robot_dock") * 3 + count_kind("clinic") * 3 + count_kind("landing_pad") + count_kind("school") * 2 + count_kind("guard_post") + count_kind("turret") * 2
+	demand = count_kind("water") * 2 + count_kind("oxygen") * 2 + count_kind("farm") * 3 + count_kind("mine") * 2 + count_kind("lab") * 3 + count_kind("workshop") * 4 + count_kind("robot_dock") * 3 + count_kind("clinic") * 3 + count_kind("landing_pad") + count_kind("school") * 2 + count_kind("guard_post") + count_kind("turret") * 2 + count_kind("expedition") * 3
 	var efficiency = minf(1.0, float(power) / maxf(1.0, demand))
 	# The pressurized network has a small maintenance loss; breathing and
 	# refills are accounted per person in EnvironmentSim.
@@ -592,7 +596,7 @@ func setup_ui():
 	inspect_label.custom_minimum_size.x = 245
 	details.add_child(inspect_label)
 	job_picker = OptionButton.new()
-	for title in ["Prioridade: automática", "Prioridade: agricultura", "Prioridade: água", "Prioridade: oxigênio", "Prioridade: mineração", "Prioridade: pesquisa", "Prioridade: fabricação", "Prioridade: medicina", "Prioridade: educação", "Prioridade: defesa"]:
+	for title in ["Prioridade: automática", "Prioridade: agricultura", "Prioridade: água", "Prioridade: oxigênio", "Prioridade: mineração", "Prioridade: pesquisa", "Prioridade: fabricação", "Prioridade: medicina", "Prioridade: educação", "Prioridade: defesa", "Prioridade: exploração"]:
 		job_picker.add_item(title)
 	job_picker.item_selected.connect(set_job_preference)
 	job_picker.disabled = true
@@ -643,6 +647,11 @@ func setup_ui():
 	trade_button.pressed.connect(trade.open_window)
 	details.add_child(trade_button)
 	trade.create_ui(root)
+	var exploration_button = Button.new()
+	exploration_button.text = "Exploração planetária"
+	exploration_button.pressed.connect(exploration.open_window)
+	details.add_child(exploration_button)
+	exploration.create_ui(root)
 	family_window = AcceptDialog.new()
 	family_window.title = "Famílias da colônia"
 	family_window.min_size = Vector2i(560, 400)
@@ -803,12 +812,14 @@ func refresh_ui():
 	technology.refresh_ui()
 	society.refresh_ui()
 	trade.refresh_ui()
+	exploration.refresh_ui()
 	status_label.text = "DIA %02d  /  %02d:00  /  %sx\nPopulação: %d / %d\nEnergia: %d / %d\nConstruções: %d | Fauna: %d\nOperadores no posto: %d\nEntregas: %d M / %d C / %d A\nNascimentos: %d | Óbitos: %d\nGestações: %d\nSemente: %d" % [int(hour / DAY) + 1, hour % DAY, str(speed), units.size(), count_kind("home") * 6, power, demand, buildings.size(), fauna.size(), labor.staffed_count(), int(labor.delivered.metal), int(labor.delivered.food), int(labor.delivered.water), population.births, population.deaths, population.pregnancies(), seed_value]
 	status_label.text += "\nFlutuantes: %d (%d dom.) | Pred.: %d\nFauna: +%d / -%d | Ovos: %d" % [ecology.count_species("grazer"), ecology.count_species("grazer", true), ecology.count_species("predator"), ecology.births, ecology.deaths, ecology.eggs_collected]
 	status_label.text += "\nRobôs: %d / %d" % [robots.actors.size(), count_kind("robot_dock") * 2]
 	status_label.text += "\nPacientes potenciais: %d" % medicine.demand()
 	status_label.text += "\n" + defense.status()
 	status_label.text += "\n" + trade.status()
+	status_label.text += "\n" + exploration.status()
 	status_label.text += "\n" + environment.describe()
 	inspect_label.text = "\nSelecione um colono, construção ou animal."
 	job_picker.disabled = true
@@ -838,6 +849,8 @@ func refresh_ui():
 			text += "\n1 guarda | Equipamento: 3 M + 1 comp.\nDisparo: 1 metal"
 		if b.kind == "turret":
 			text += "\nDefesa automática | Disparo: 1 metal"
+		if b.kind == "expedition":
+			text += "\n" + exploration.status() + "\n1 operador humano / 3 energia"
 		if b.kind == "landing_pad":
 			text += "\n" + trade.status()
 			text += "\nAbra Comércio espacial para negociar."

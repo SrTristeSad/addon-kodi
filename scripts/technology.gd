@@ -2,7 +2,7 @@ extends RefCounted
 ## Research is earned only by a colonist working at a lab. Components must be
 ## manufactured from metal and delivered to command before they can be spent.
 const TECHS = {
-	"fabrication": {"name": "Engenharia industrial", "cost": 12.0, "requires": "", "effect": "Desbloqueia oficina, componentes, estação robótica e defesa."},
+	"fabrication": {"name": "Engenharia industrial", "cost": 12.0, "requires": "", "effect": "Desbloqueia oficina, componentes, estação robótica, defesa e exploração."},
 	"life_support": {"name": "Suporte vital eficiente", "cost": 20.0, "requires": "fabrication", "effect": "+25% de produção de oxigênio."},
 	"solar_energy": {"name": "Energia solar avançada", "cost": 30.0, "requires": "fabrication", "effect": "Desbloqueia o painel solar avançado."},
 }
@@ -34,7 +34,7 @@ func requirements_met(id: String, data: Dictionary = {}) -> bool:
 
 func unlocked(kind: String, data: Dictionary = {}) -> bool:
 	match kind:
-		"workshop", "robot_dock", "guard_post", "turret":
+		"workshop", "robot_dock", "guard_post", "turret", "expedition":
 			return completed("fabrication", data)
 		"solar_array":
 			return completed("solar_energy", data)
