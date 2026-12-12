@@ -1,4 +1,4 @@
-# Genesis Colony — protótipo 0.19
+# Genesis Colony — protótipo 0.20
 
 Nome provisório. Jogo offline de gerenciamento de uma colônia espacial em 3D. Projeto Godot 4.3+ (GDScript, renderizador Compatibility), pensado para PC. Não requer servidor ou dependências de terceiros.
 
@@ -190,3 +190,13 @@ Se houver menos de 18 metais, nenhuma mineradora acessível com minério e nenhu
 - Edifícios com modelos distintos, nomes flutuantes, interiores com cores e mobiliário por função. Exteriores visíveis inicialmente; marque Mostrar interiores na aba Gestão para alternar.
 - Superfície contínua com cores interpoladas, sem quadrados separados; mais variedade de pedras, crateras e plantas decorativas. O chão navegável continua plano para preservar as rotas e as partidas.
 - Teste visual headless verifica alternância dos modelos, reutilização e compatibilidade; não substitui a inspeção gráfica no jogo com os assets importados.
+
+## 0.20 — Atividade visível e animações profissionais
+
+Os 18 testes da versão 0.19 passaram (GitHub Actions 48995886014).
+
+- As máquinas recebem indicadores físicos de estado: verde quando há operador presente, cinza quando aguardam operador e âmbar sem energia. Painéis solares refletem a geração disponível. Efeitos animados diferenciados para mineração, indústria, fluidos, cultivo e consoles aparecem enquanto há atividade no posto. Tempestades exibem poeira deslocada pelo vento. Os indicadores informam presença operacional, não garantem produção por hora (por exemplo, uma máquina pode estar sem insumos).
+- A opção **Indicadores de atividade** na aba Gestão desliga esses elementos. Eles respeitam a pausa, a troca de região e a reconstrução do mapa ao carregar.
+- Animações diferenciadas para mineração manual e mecanizada, coleta, pesquisa, medicina, educação, recarga robótica e evacuação. A troca entre roupa civil e EVA usa os mesmos nomes de animação.
+- Nenhuma mudança na economia, nas rotas, na genética ou no formato de salvamento.
+- Teste activity_smoke cobre estados, duplicação, alternância, animação e reconstrução sem modificar a simulação. Testes da 0.20 e validação visual ainda pendentes. Ferramentas de mão com encaixe no esqueleto, animações exclusivas e efeitos atmosféricos mais complexos ficam para outra etapa.

@@ -15,6 +15,7 @@ const Society = preload("res://scripts/society.gd")
 const Exploration = preload("res://scripts/exploration.gd")
 const Settlements = preload("res://scripts/settlements.gd")
 const RegionView = preload("res://scripts/region_view.gd")
+const VisualActivity = preload("res://scripts/visual_activity.gd")
 const CELL = 4.0
 const RADIUS = 12
 const DAY = 24
@@ -45,6 +46,7 @@ const BUILD = {
 }
 var exploration = Exploration.new()
 var region_view = RegionView.new()
+var activity = VisualActivity.new()
 var settlements = Settlements.new()
 var defense = Defense.new()
 var habitat = Habitat.new()
@@ -117,6 +119,7 @@ const BUILD_GROUPS = {
 
 func _ready():
 	habitat.attach(self)
+	activity.attach(self)
 	robots.attach(self)
 	medicine.attach(self)
 	society.attach(self)
@@ -172,6 +175,7 @@ func reset_grid():
 	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
 	grid.update()
 	habitat.reset()
+	activity.reset()
 
 func set_obstacle(p: Vector2i, solid: bool):
 	grid.set_point_solid(p, solid)
@@ -268,6 +272,7 @@ func generate_land(scatter: bool = true):
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	terrain.material_override = material
 	world.add_child(terrain)
+	activity.create_weather()
 	for x in range(-RADIUS, RADIUS + 1):
 		for z in range(-RADIUS, RADIUS + 1):
 			var p = Vector2i(x, z)
@@ -435,6 +440,7 @@ func place_building(p: Vector2i, kind: String, initial: bool = false):
 	buildings[p] = {"kind": kind, "node": model}
 	set_obstacle(p, true)
 	habitat.add_room(p)
+	activity.add_site(p)
 	if DisplayServer.get_name() != "headless":
 		var sign = Label3D.new()
 		sign.text = data[0]
@@ -738,6 +744,11 @@ func setup_ui():
 	cutaway_button.button_pressed = habitat.cutaway
 	cutaway_button.toggled.connect(habitat.set_cutaway)
 	management.add_child(cutaway_button)
+	var effects_button = CheckButton.new()
+	effects_button.text = "Indicadores de atividade"
+	effects_button.button_pressed = activity.enabled
+	effects_button.toggled.connect(activity.set_enabled)
+	management.add_child(effects_button)
 	var research_button = Button.new()
 	research_button.text = "Pesquisa e fabricação"
 	research_button.pressed.connect(technology.open_window)
@@ -1141,6 +1152,7 @@ func _process(delta):
 	if Input.is_physical_key_pressed(KEY_E):
 		camera_pivot.rotation.y -= delta
 	region_view.update_rover(delta)
+	activity.update(delta * speed)
 	cursor.visible = region_view.active == "" and build_mode != ""
 	if cursor.visible:
 		var p = cell_of(mouse_ground())

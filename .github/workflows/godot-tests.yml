@@ -29,7 +29,7 @@ jobs:
         shell: bash
         run: |
           failed=0
-          for test in smoke population_smoke ecology_smoke save_smoke technology_smoke environment_smoke habitat_smoke robots_smoke medicine_smoke trade_smoke society_smoke defense_smoke exploration_smoke region_view_smoke settlement_smoke regional_autonomy_smoke interface_smoke visual_smoke; do
+          for test in smoke population_smoke ecology_smoke save_smoke technology_smoke environment_smoke habitat_smoke robots_smoke medicine_smoke trade_smoke society_smoke defense_smoke exploration_smoke region_view_smoke settlement_smoke regional_autonomy_smoke interface_smoke visual_smoke activity_smoke; do
             echo "::group::$test"
             timeout 75 godot --headless --path . --script "tests/$test.gd" 2>&1 | tee "$RUNNER_TEMP/$test.log" || failed=1
             if grep -E "SCRIPT ERROR:|Parse Error:|FAIL:" "$RUNNER_TEMP/$test.log"; then failed=1; fi

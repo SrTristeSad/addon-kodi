@@ -409,9 +409,24 @@ func staffed_count() -> int:
 
 func animation(u: Dictionary) -> String:
 	if not u.path.is_empty():
-		return "walk"
-	if u.task in ["sleep", "rest", "treat", "study", "leisure"] and arrived(u):
+		return "sprint" if u.task == "evacuate" else "walk"
+	if not arrived(u):
+		return "idle"
+	if u.task in ["sleep", "rest", "treat", "study", "leisure"]:
 		return "sit"
-	if u.task in ["work", "hand_mine"] and arrived(u):
-		return "interact-right"
+	if u.task == "hand_mine":
+		return "attack-melee-right"
+	if u.task in ["eat", "drink", "deliver"]:
+		return "pick-up"
+	if u.task == "charge":
+		return "crouch"
+	if u.task == "work":
+		match colony.buildings.get(u.site, {}).get("kind", ""):
+			"mine": return "attack-melee-right"
+			"farm": return "pick-up"
+			"lab", "expedition": return "interact-left"
+			"school": return "emote-yes"
+			"guard_post": return "holding-both" if u.get("guard_gear", false) else "idle"
+			"clinic": return "interact-left"
+			_: return "interact-right"
 	return "idle"
