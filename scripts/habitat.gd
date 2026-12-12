@@ -144,7 +144,7 @@ func update_doors(delta: float):
 	# Only check the current cell and its neighbours for each human. The doors
 	# are automatic; they don't introduce artificial path reservations or delays.
 	var nearby = {}
-	for u in colony.units:
+	for u in colony.units + colony.robots.actors:
 		var p = colony.cell_of(u.node.position)
 		for q in [p, p + Vector2i.UP, p + Vector2i.DOWN, p + Vector2i.LEFT, p + Vector2i.RIGHT]:
 			if rooms.has(q):

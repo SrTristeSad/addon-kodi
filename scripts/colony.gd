@@ -7,6 +7,7 @@ const SaveStore = preload("res://scripts/save_store.gd")
 const Technology = preload("res://scripts/technology.gd")
 const EnvironmentSim = preload("res://scripts/environment.gd")
 const Habitat = preload("res://scripts/habitat.gd")
+const Robots = preload("res://scripts/robots.gd")
 const CELL = 4.0
 const RADIUS = 12
 const DAY = 24
@@ -22,8 +23,12 @@ const BUILD = {
 	"workshop": ["Oficina", 20, "space/hangar_roundA.glb", Color("bd977a")],
 	"solar_array": ["Solar avançado", 25, "alien/SolarPanel_Ground.gltf", Color("79b4df")],
 	"corridor": ["Corredor", 6, "space/corridor_cross.glb", Color("8aa9b5")],
+	"robot_dock": ["Estação robótica", 22, "space/machine_generator.glb", Color("d3aa54")],
 }
 var habitat = Habitat.new()
+var robots = Robots.new()
+var robot_assemble_button: Button
+var robot_rescue_button: Button
 var labor = Labor.new()
 var environment = EnvironmentSim.new()
 var technology = Technology.new()
@@ -78,6 +83,7 @@ var game_menu: MenuButton
 
 func _ready():
 	habitat.attach(self)
+	robots.attach(self)
 	labor.attach(self)
 	environment.attach(self)
 	technology.attach(self)
@@ -337,7 +343,7 @@ func can_build(p: Vector2i, kind: String) -> bool:
 					exits += 1
 			if exits == 0:
 				return false
-	for u in units:
+	for u in units + robots.actors:
 		if cell_of(u.node.position) == p or (not u.path.is_empty() and u.path[0] == p):
 			return false
 	for a in fauna:
@@ -401,9 +407,14 @@ func play_anim(model: Node3D, name: String):
 
 func walk_units(delta: float):
 	# Delta is simulation time, independent of the UI speed multiplier.
-	for u in units:
-		var remaining = 6.4 * delta * (0.72 if u.child or u.stage == "Idoso" else 1.0)
-		if environment.weather() == "storm" and not environment.is_sheltered(u):
+	for u in units + robots.actors:
+		var robotic = u.get("robot", false)
+		if robotic and (u.battery <= 0.001 or u.health <= 0.001):
+			continue
+		var remaining = 6.4 * delta * (0.72 if u.child or u.get("stage", "") == "Idoso" else 1.0)
+		if robotic:
+			remaining = minf(remaining, u.battery / 0.45)
+		if not robotic and environment.weather() == "storm" and not environment.is_sheltered(u):
 			remaining *= 0.7
 		while remaining > 0.0001 and not u.path.is_empty():
 			var dest = position_of(u.path[0])
@@ -417,11 +428,14 @@ func walk_units(delta: float):
 			var step = minf(remaining, distance)
 			u.node.position = u.node.position.move_toward(dest, step)
 			remaining -= step
+			if robotic:
+				u.battery = maxf(0.0, u.battery - step * 0.45)
 			if step >= distance - 0.0001:
 				u.node.position = dest
 				u.path.pop_front()
 		play_anim(u.node, labor.animation(u))
-		environment.sync_visual(u)
+		if not robotic:
+			environment.sync_visual(u)
 	ecology.move(delta)
 	habitat.update_doors(delta)
 
@@ -442,7 +456,7 @@ func simulate_hour():
 	environment.advance_weather()
 	var daylight = hour % DAY >= 6 and hour % DAY < 18
 	power = roundi((count_kind("solar") * (12 if daylight else 5) + count_kind("solar_array") * (26 if daylight else 9)) * environment.solar_factor()) + 3
-	demand = count_kind("water") * 2 + count_kind("oxygen") * 2 + count_kind("farm") * 3 + count_kind("mine") * 2 + count_kind("lab") * 3 + count_kind("workshop") * 4
+	demand = count_kind("water") * 2 + count_kind("oxygen") * 2 + count_kind("farm") * 3 + count_kind("mine") * 2 + count_kind("lab") * 3 + count_kind("workshop") * 4 + count_kind("robot_dock") * 3
 	var efficiency = minf(1.0, float(power) / maxf(1.0, demand))
 	# The pressurized network has a small maintenance loss; breathing and
 	# refills are accounted per person in EnvironmentSim.
@@ -470,6 +484,7 @@ func simulate_hour():
 		units.erase(u)
 		if selected == u.id:
 			selected = -1
+	robots.tick(efficiency)
 	population.tick()
 	ecology.tick()
 	refresh_ui()
@@ -563,6 +578,18 @@ func setup_ui():
 	collect_button.pressed.connect(collect_selected)
 	collect_button.visible = false
 	details.add_child(collect_button)
+	robot_assemble_button = Button.new()
+	robot_assemble_button.text = "Montar robô (12 M + 4 comp.)"
+	robot_assemble_button.pressed.connect(func(): robots.assemble(selected_site))
+	robot_assemble_button.visible = false
+	details.add_child(robot_assemble_button)
+	robot_rescue_button = Button.new()
+	robot_rescue_button.text = "Bateria auxiliar (1 comp.)"
+	robot_rescue_button.pressed.connect(func():
+		robots.rescue(robots.find(selected))
+		refresh_ui())
+	robot_rescue_button.visible = false
+	details.add_child(robot_rescue_button)
 	family_button = Button.new()
 	family_button.text = "Registro genealógico"
 	family_button.pressed.connect(open_family)
@@ -685,12 +712,21 @@ func show_family(index: int):
 
 func set_speed(value: float):
 	speed = value
-	for actor in units + fauna:
+	for actor in units + fauna + robots.actors:
 		for player in actor.node.find_children("*", "AnimationPlayer", true, false):
 			player.speed_scale = speed
 	refresh_ui()
 
 func set_job_preference(index: int):
+	var robot = robots.find(selected)
+	if not robot.is_empty():
+		var preference = PREFERENCES[index]
+		if preference in Robots.PREFS:
+			robot.preference = preference
+			if robot.task in ["idle", "work"]:
+				robots.choose(robot)
+		refresh_ui()
+		return
 	for u in units:
 		if u.id == selected and not u.child:
 			u.preference = PREFERENCES[index]
@@ -728,11 +764,16 @@ func refresh_ui():
 	technology.refresh_ui()
 	status_label.text = "DIA %02d  /  %02d:00  /  %sx\nPopulação: %d / %d\nEnergia: %d / %d\nConstruções: %d | Fauna: %d\nOperadores no posto: %d\nEntregas: %d M / %d C / %d A\nNascimentos: %d | Óbitos: %d\nGestações: %d\nSemente: %d" % [int(hour / DAY) + 1, hour % DAY, str(speed), units.size(), count_kind("home") * 6, power, demand, buildings.size(), fauna.size(), labor.staffed_count(), int(labor.delivered.metal), int(labor.delivered.food), int(labor.delivered.water), population.births, population.deaths, population.pregnancies(), seed_value]
 	status_label.text += "\nFlutuantes: %d (%d dom.) | Pred.: %d\nFauna: +%d / -%d | Ovos: %d" % [ecology.count_species("grazer"), ecology.count_species("grazer", true), ecology.count_species("predator"), ecology.births, ecology.deaths, ecology.eggs_collected]
+	status_label.text += "\nRobôs: %d / %d" % [robots.actors.size(), count_kind("robot_dock") * 2]
 	status_label.text += "\n" + environment.describe()
 	inspect_label.text = "\nSelecione um colono, construção ou animal."
 	job_picker.disabled = true
 	feed_button.visible = false
 	collect_button.visible = false
+	robot_assemble_button.visible = false
+	robot_rescue_button.visible = false
+	for index in range(PREFERENCES.size()):
+		job_picker.set_item_disabled(index, false)
 	var animal = ecology.find_animal(selected_animal)
 	if not animal.is_empty():
 		inspect_label.text = ecology.inspect(animal)
@@ -749,6 +790,10 @@ func refresh_ui():
 		if Labor.JOBS.has(b.kind):
 			text += "\nOperador reservado: %d / 1" % staff
 			text += "\nProduz com trabalho e energia."
+		if b.kind == "robot_dock":
+			text += "\nRecarga: %d / 1\nCapacidade global: %d robôs" % [labor.reserved(selected_site, "charge"), count_kind("robot_dock") * 2]
+			robot_assemble_button.visible = true
+			robot_assemble_button.disabled = not robots.can_assemble(selected_site)
 		if b.kind == "lab":
 			text += "\n" + technology.research_status()
 		if b.kind == "workshop":
@@ -784,6 +829,15 @@ func refresh_ui():
 			job_picker.select(PREFERENCES.find(u.preference))
 			job_picker.disabled = u.child
 			break
+	var robot = robots.find(selected)
+	if not robot.is_empty():
+		inspect_label.text = robots.inspect(robot)
+		job_picker.disabled = false
+		job_picker.select(PREFERENCES.find(robot.preference))
+		for index in range(PREFERENCES.size()):
+			job_picker.set_item_disabled(index, PREFERENCES[index] not in Robots.PREFS)
+		robot_rescue_button.visible = robot.battery <= 0.001 or robot.health <= 0.001
+		robot_rescue_button.disabled = not robots.can_rescue(robot)
 	if is_instance_valid(family_window) and family_window.visible:
 		show_family(family_picker.selected)
 
@@ -822,7 +876,7 @@ func _unhandled_input(event):
 					selected_site = Labor.NONE
 					selected_animal = -1
 					selected_plant = Ecology.NONE
-					for u in units:
+					for u in units + robots.actors:
 						var d = p.distance_to(u.node.position)
 						if d < best:
 							selected = u.id

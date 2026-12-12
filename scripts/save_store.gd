@@ -2,7 +2,7 @@ extends RefCounted
 ## Local, versioned saves. Variant serialization preserves integer IDs and vectors.
 ## Only plain data is serialized; scene nodes and object deserialization are excluded.
 const MAGIC = 0x47435331
-const VERSION = 4
+const VERSION = 5
 const MAX_BYTES = 32 * 1024 * 1024
 const NUMBER = -1
 const PATHS = {"manual": "user://genesis_manual.gcs", "auto": "user://genesis_auto.gcs"}
@@ -15,6 +15,10 @@ const HUMAN_FIELDS = {"id": TYPE_INT, "name": TYPE_STRING, "female": TYPE_BOOL, 
 	"father_id": TYPE_INT, "recovery_until": TYPE_INT, "affinity": TYPE_DICTIONARY, "stage": TYPE_STRING,
 	"children": TYPE_ARRAY, "couples": TYPE_ARRAY, "generation": TYPE_INT, "position": TYPE_VECTOR3, "yaw": NUMBER,
 	"suit_air": NUMBER, "exposure": NUMBER}
+const ROBOT_FIELDS = {"id": TYPE_INT, "name": TYPE_STRING, "robot": TYPE_BOOL, "battery": NUMBER, "health": NUMBER,
+	"child": TYPE_BOOL, "job": TYPE_STRING, "task": TYPE_STRING, "site": TYPE_VECTOR2I, "destination": TYPE_VECTOR2I,
+	"path": TYPE_ARRAY, "target": TYPE_STRING, "work_hours": TYPE_INT, "cargo_kind": TYPE_STRING, "cargo_amount": NUMBER,
+	"preference": TYPE_STRING, "position": TYPE_VECTOR3, "yaw": NUMBER}
 const ANIMAL_FIELDS = {"id": TYPE_INT, "species": TYPE_STRING, "female": TYPE_BOOL, "born": TYPE_INT,
 	"health": NUMBER, "food": NUMBER, "state": TYPE_STRING, "goal": TYPE_VECTOR3, "path": TYPE_ARRAY,
 	"target_id": TYPE_INT, "plant": TYPE_VECTOR2I, "anchor": TYPE_VECTOR2I, "last_birth": TYPE_INT,
@@ -47,6 +51,14 @@ func snapshot() -> Dictionary:
 		data.position = u.node.position
 		data.yaw = u.node.rotation.y
 		people.append(data)
+	var robots = []
+	for u in colony.robots.actors:
+		var data = u.duplicate(true)
+		data.erase("node")
+		data.erase("cargo_node")
+		data.position = u.node.position
+		data.yaw = u.node.rotation.y
+		robots.append(data)
 	var animals = []
 	for a in colony.fauna:
 		var data = a.duplicate(true)
@@ -59,7 +71,7 @@ func snapshot() -> Dictionary:
 		"power": colony.power, "demand": colony.demand, "stocks": colony.stocks.duplicate(true),
 		"terrain": colony.terrain_props.duplicate(true), "buildings": buildings, "deposits": deposits,
 		"technology": colony.technology.state.duplicate(true),
-		"people": people, "plants": plants, "animals": animals,
+		"people": people, "plants": plants, "animals": animals, "robots": robots,
 		"population": {"records": colony.population.records.duplicate(true), "births": colony.population.births,
 			"deaths": colony.population.deaths, "history": colony.population.family_history.duplicate(true)},
 		"labor": {"delivered": colony.labor.delivered.duplicate(true), "oxygen_generated": colony.labor.oxygen_generated},
@@ -112,7 +124,7 @@ func nonnegative(value: Dictionary) -> bool:
 	return true
 
 func upgrade_legacy(s):
-	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3]:
+	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4]:
 		return s
 	var migrated = s.duplicate(true)
 	if migrated.version == 1:
@@ -121,7 +133,8 @@ func upgrade_legacy(s):
 			migrated.stocks.components = 0.0
 		if typeof(migrated.get("labor")) == TYPE_DICTIONARY and typeof(migrated.labor.get("delivered")) == TYPE_DICTIONARY:
 			migrated.labor.delivered.components = 0.0
-	if typeof(migrated.get("people")) == TYPE_ARRAY:
+	migrated.robots = []
+	if migrated.version <= 3 and typeof(migrated.get("people")) == TYPE_ARRAY:
 		for u in migrated.people:
 			if typeof(u) == TYPE_DICTIONARY:
 				if migrated.version <= 2:
@@ -147,7 +160,7 @@ func validate(s) -> String:
 	if not shape(s, {"seed": TYPE_INT, "rng_state": TYPE_INT, "hour": TYPE_INT, "clock": NUMBER,
 		"next_id": TYPE_INT, "power": NUMBER, "demand": NUMBER, "stocks": TYPE_DICTIONARY,
 		"terrain": TYPE_DICTIONARY, "buildings": TYPE_DICTIONARY, "deposits": TYPE_DICTIONARY,
-		"people": TYPE_ARRAY, "plants": TYPE_DICTIONARY, "animals": TYPE_ARRAY,
+		"people": TYPE_ARRAY, "plants": TYPE_DICTIONARY, "animals": TYPE_ARRAY, "robots": TYPE_ARRAY,
 		"population": TYPE_DICTIONARY, "labor": TYPE_DICTIONARY, "ecology": TYPE_DICTIONARY,
 		"camera": TYPE_DICTIONARY, "events": TYPE_ARRAY, "autosave": TYPE_BOOL, "technology": TYPE_DICTIONARY}):
 		return "Dados da colônia incompletos."
@@ -237,6 +250,23 @@ func validate(s) -> String:
 	for id in records:
 		if (records[id].death_hour < 0) != live.has(id):
 			return "Registro de vivos e falecidos inconsistente."
+	var robot_ids = {}
+	var docks = s.buildings.values().count("robot_dock")
+	if s.robots.size() > docks * 2:
+		return "Capacidade robótica excedida."
+	for u in s.robots:
+		if not shape(u, ROBOT_FIELDS) or u.id <= 0 or u.id > s.next_id or records.has(u.id) or robot_ids.has(u.id) or not u.robot or u.child:
+			return "Robô inválido ou duplicado."
+		robot_ids[u.id] = true
+		if not position(u.position) or u.battery < 0 or u.battery > 100 or u.health < 0 or u.health > 100 or u.task not in ["idle", "work", "deliver", "charge"] or u.preference not in colony.robots.PREFS or u.job not in colony.robots.JOBS:
+			return "Estado robótico inválido."
+		if u.cargo_amount < 0 or u.cargo_kind not in ["", "water", "metal", "components"] or (u.cargo_amount > 0.001 and u.cargo_kind == ""):
+			return "Carga robótica inválida."
+		if (u.site != colony.labor.NONE and not cell(u.site)) or (u.destination != colony.labor.NONE and not cell(u.destination)) or u.path.size() > 625:
+			return "Destino robótico inválido."
+		for p in u.path:
+			if not cell(p):
+				return "Rota robótica inválida."
 	if not shape(s.labor, {"delivered": TYPE_DICTIONARY, "oxygen_generated": NUMBER}) or not shape(s.labor.delivered, {"food": NUMBER, "water": NUMBER, "metal": NUMBER, "components": NUMBER}) or not nonnegative(s.labor.delivered) or s.labor.oxygen_generated < 0:
 		return "Contadores de produção inválidos."
 	if not shape(s.ecology, {"next_id": TYPE_INT, "births": TYPE_INT, "deaths": TYPE_INT, "hunts": TYPE_INT, "eggs_collected": TYPE_INT}) or not nonnegative(s.ecology) or s.animals.size() > colony.ecology.MAX_TOTAL:
@@ -355,6 +385,7 @@ func restore(state: Dictionary) -> Dictionary:
 	colony.world = Node3D.new()
 	colony.add_child(colony.world)
 	colony.units.clear()
+	colony.robots.actors.clear()
 	colony.buildings.clear()
 	colony.deposits.clear()
 	colony.terrain_props.clear()
@@ -413,6 +444,13 @@ func restore(state: Dictionary) -> Dictionary:
 		colony.labor.sync_cargo(u)
 		colony.environment.sync_visual(u)
 		colony.play_anim(model, colony.labor.animation(u))
+	for u in s.robots:
+		var pos: Vector3 = u.position
+		var yaw: float = u.yaw
+		u.erase("position")
+		u.erase("yaw")
+		colony.robots.attach_model(u, pos, yaw)
+		colony.robots.actors.append(u)
 	for a in s.animals:
 		var spec = colony.ecology.SPECIES[a.species]
 		var model = colony.make_model(spec.model, spec.width, Color("a3ce70") if a.species == "grazer" else Color("ab6559"))

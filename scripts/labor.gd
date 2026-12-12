@@ -34,7 +34,7 @@ func access(site: Vector2i, start: Vector2i) -> Dictionary:
 
 func reserved(site: Vector2i, task: String, except_id: int = -1) -> int:
 	var count = 0
-	for u in colony.units:
+	for u in colony.units + colony.robots.actors:
 		if u.id != except_id and u.health > 0 and u.task == task and u.site == site:
 			count += 1
 	return count
@@ -146,12 +146,15 @@ func job_score(kind: String, u: Dictionary, distance: int) -> float:
 	elif u.preference == "auto" and u.job == kind:
 		score += 8.0
 	# Cargo en route reduces redundant assignments; a reserved machine is exclusive.
-	for other in colony.units:
+	for other in colony.units + colony.robots.actors:
 		if other.id != u.id and other.cargo_kind == stock:
 			score -= other.cargo_amount * 1.5
 	return score - distance * 1.4
 
 func choose(u: Dictionary):
+	if u.get("robot", false):
+		colony.robots.choose(u)
+		return
 	idle(u)
 	if u.health <= 0 or u.stage == "Bebê":
 		return
@@ -284,13 +287,13 @@ func work(u: Dictionary, efficiency: float):
 		choose(u)
 
 func on_construction(cell: Vector2i):
-	for u in colony.units:
+	for u in colony.units + colony.robots.actors:
 		if not colony.habitat.walkable(cell) and (cell == u.destination or cell in u.path):
 			choose(u)
 
 func staffed_count() -> int:
 	var count = 0
-	for u in colony.units:
+	for u in colony.units + colony.robots.actors:
 		if u.task == "work" and arrived(u) and u.health > 0:
 			count += 1
 	return count

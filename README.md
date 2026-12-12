@@ -1,4 +1,4 @@
-# Genesis Colony — protótipo 0.8
+# Genesis Colony — protótipo 0.9
 
 Nome provisório. Jogo offline de gerenciamento de uma colônia espacial em 3D. Projeto Godot 4.3+ (GDScript, renderizador Compatibility), pensado para PC. Não requer servidor ou dependências de terceiros.
 
@@ -55,7 +55,7 @@ Ainda falta validar a execução e o visual no Godot real. O ambiente de autoria
 
 ## Testes automatizados
 
-A branch `genesis-colony` inclui `.github/workflows/godot-tests.yml`, configurado para executar sete testes headless no Godot 4.3 após pushes nessa branch. O repositório público não contém os pacotes de arte, então o CI testa a lógica usando as formas geométricas de fallback, não a aparência dos modelos reais. A execução e seu resultado devem ser consultados na aba Actions.
+A branch `genesis-colony` inclui `.github/workflows/godot-tests.yml`, configurado para executar oito testes headless no Godot 4.3 após pushes nessa branch. O repositório público não contém os pacotes de arte, então o CI testa a lógica usando as formas geométricas de fallback, não a aparência dos modelos reais. A execução e seu resultado devem ser consultados na aba Actions.
 
 ## Créditos
 
@@ -93,4 +93,14 @@ Os valores de custo e produção são provisórios. A oficina e o solar avançad
 - A grade humana permite atravessar interiores; a grade dos animais continua bloqueando estruturas para predadores terrestres. Herbívoros voadores continuam podendo sobrevoar a base. As portas são visuais/automáticas; não há ciclo temporizado de eclusa nem simulação de descompressão por sala.
 - Oxigênio e abrigo agora dependem de estar dentro do módulo, não simplesmente ao lado da construção. Bebês continuam sob cuidado abstrato, mas nascem no módulo habitacional mais próximo. Crianças brincam preferencialmente na habitação. A reserva de oxigênio permanece compartilhada; mobiliário e ocupação individual de camas são aproximados.
 - Salvamentos versão 4 migram versões 1–3, convertendo destinos externos antigos em destinos internos quando aplicável. A navegação e os elementos visuais são reconstruídos a partir das construções salvas.
-- Teste `godot --headless --path . --script tests/habitat_smoke.gd`: valida construção, custo, caminhos humanos e animais, oxigênio, migração e restauração. Todos os seis testes da versão 0.7 passaram no GitHub Actions (run 48981545672). A versão 0.8 deve ser executada para confirmar regressões e aparência com os assets reais.
+- Teste `godot --headless --path . --script tests/habitat_smoke.gd`: valida construção, custo, caminhos humanos e animais, oxigênio, migração e restauração. Todos os seis testes da versão 0.7 passaram no GitHub Actions (run 48981545672). Os sete testes da versão 0.8 passaram no GitHub Actions (run 48981921096). A aparência com os assets reais ainda requer validação gráfica.
+
+## 0.9 — Automação robótica
+
+A Engenharia industrial libera uma estação robótica (22 metal), com capacidade global de dois robôs por estação e um posto de recarga por estação. Selecione a estação para montar um robô por 12 metal e 4 componentes, quando houver energia. A montagem é imediata nesta versão. O modelo animado `character-robot.glb` já pertence ao pacote Kenney Mini Characters.
+
+- Os robôs operam mineradoras, extratores de água, geradores de oxigênio e oficinas; não fazem pesquisa nem entram na genealogia. Compartilham as reservas de máquinas, rotas e entregas com os humanos.
+- Bateria de 0–100, consumo durante deslocamento e operação, retorno preventivo e desgaste de 0,65 ponto por hora de operação energizada. A recarga utiliza a eficiência da rede; a estação adiciona 3 unidades de demanda. A manutenção consome 2 metal e recupera até 25 pontos de integridade.
+- Selecione um robô para consultar estado, bateria, integridade, carga e prioridade. Uma bateria auxiliar (1 componente) recupera unidades sem carga, sem teleportá-las. Não há ataque de fauna a robôs nesta versão.
+- Salvamento no formato 5 com migração dos formatos 1–4; as unidades robóticas mantêm ID, carga, bateria, desgaste e rota. O teste `tests/robots_smoke.gd` verifica custos, reservas, entrega, recarga e persistência. O GitHub Actions executa os oito testes.
+- Valores são provisórios; recarga, montagem e resgate são abstrações, não animações de encaixe ou transporte físico de baterias. A estação reutiliza um modelo de máquina existente.
