@@ -1,4 +1,4 @@
-# Genesis Colony — protótipo 0.9
+# Genesis Colony — protótipo 0.10
 
 Nome provisório. Jogo offline de gerenciamento de uma colônia espacial em 3D. Projeto Godot 4.3+ (GDScript, renderizador Compatibility), pensado para PC. Não requer servidor ou dependências de terceiros.
 
@@ -104,3 +104,15 @@ A Engenharia industrial libera uma estação robótica (22 metal), com capacidad
 - Selecione um robô para consultar estado, bateria, integridade, carga e prioridade. Uma bateria auxiliar (1 componente) recupera unidades sem carga, sem teleportá-las. Não há ataque de fauna a robôs nesta versão.
 - Salvamento no formato 5 com migração dos formatos 1–4; as unidades robóticas mantêm ID, carga, bateria, desgaste e rota. O teste `tests/robots_smoke.gd` verifica custos, reservas, entrega, recarga e persistência. O GitHub Actions executa os oito testes.
 - Valores são provisórios; recarga, montagem e resgate são abstrações, não animações de encaixe ou transporte físico de baterias. A estação reutiliza um modelo de máquina existente.
+
+## 0.10 — Medicina da colônia
+
+- Hospital pressurizado (24 metal), três vagas de atendimento e um operador adulto.
+- Colonos procuram atendimento por saúde baixa, ferimentos, síndrome fictícia de exaustão ou consulta pré-natal pendente. A IA prioriza alimento, água e segurança ambiental; cargas são preservadas.
+- Um atendimento presencial com energia consome um kit médico e melhora saúde, doença e ferimentos. Médico prepara kits localmente com comida e água (receita abstrata provisória). Estoque inicial: 4 kits.
+- Medicina como prioridade profissional. Inspeção mostra doença, ferimentos, pré-natal e vagas. Crianças que já caminham recebem atendimento; cuidado de bebês continua abstrato.
+- Salvamento versão 6 preserva estado clínico; migração de versões 1–5.
+- Corrigida a inicialização do caminho dos robôs recém-criados (erro de execução observado no CI da 0.9).
+- Teste adicional: `godot --headless --path . --script tests/medicine_smoke.gd`.
+
+O hospital reutiliza o modelo de estufa, com interior provisório. Doenças não são contagiosas; consultas não simulam procedimentos reais nem garantem parto seguro. O balanceamento e a aparência precisam de teste.

@@ -3,7 +3,7 @@ extends RefCounted
 ## cannot leave stale locks. Cargo is credited only at the command center.
 const NONE = Vector2i(999, 999)
 const DIRECTIONS = [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]
-const JOBS = {"farm": ["food", 4.0], "water": ["water", 5.0], "oxygen": ["oxygen", 4.5], "mine": ["metal", 3.0], "lab": ["science", 2.0], "workshop": ["components", 1.5]}
+const JOBS = {"farm": ["food", 4.0], "water": ["water", 5.0], "oxygen": ["oxygen", 4.5], "mine": ["metal", 3.0], "lab": ["science", 2.0], "workshop": ["components", 1.5], "clinic": ["medicine", 1.0]}
 const NAMES = {"food": "comida", "water": "água", "oxygen": "O2", "metal": "metal", "components": "componentes"}
 var colony
 var delivered = {"food": 0.0, "water": 0.0, "metal": 0.0, "components": 0.0}
@@ -13,6 +13,8 @@ func attach(owner: Node3D):
 	colony = owner
 
 func init_unit(u: Dictionary):
+	if not u.has("path"):
+		u.path = []
 	u.merge({"task": "idle", "site": NONE, "destination": NONE, "work_hours": 0, "cargo_kind": "", "cargo_amount": 0.0, "cargo_node": null, "preference": "auto"}, true)
 
 func access(site: Vector2i, start: Vector2i) -> Dictionary:
@@ -122,6 +124,8 @@ func deliver(u: Dictionary) -> bool:
 	return route_to(u, "deliver", "Transportar " + NAMES[u.cargo_kind], target.dest, target.site)
 
 func job_score(kind: String, u: Dictionary, distance: int) -> float:
+	if kind == "clinic":
+		return colony.medicine.score(u, distance)
 	if kind in ["lab", "workshop"]:
 		if kind == "lab" and not colony.technology.research_available():
 			return -INF
@@ -160,6 +164,8 @@ func choose(u: Dictionary):
 		return
 	if need(u, true):
 		return
+	if colony.medicine.request(u):
+		return
 	if u.cargo_amount > 0.001:
 		if not deliver(u):
 			u.target = "Sem rota ao estoque"
@@ -196,7 +202,9 @@ func tick(u: Dictionary, efficiency: float):
 		choose(u)
 		return
 	# Urgent personal needs interrupt jobs and deliveries without deleting cargo.
-	if u.task in ["work", "deliver", "play"] and need(u, true):
+	if u.task in ["work", "deliver", "play", "treat"] and need(u, true):
+		return
+	if u.task in ["work", "deliver", "play"] and colony.medicine.request(u):
 		return
 	if u.task in ["sleep", "rest"] and minf(u.food, u.water) < 18 and need(u, true, false):
 		return
@@ -231,6 +239,8 @@ func tick(u: Dictionary, efficiency: float):
 			work(u, efficiency)
 		"play":
 			choose(u)
+		"treat":
+			colony.medicine.wait_for_care(u)
 
 func work(u: Dictionary, efficiency: float):
 	if not colony.buildings.has(u.site) or u.child:
@@ -239,6 +249,12 @@ func work(u: Dictionary, efficiency: float):
 	var kind: String = colony.buildings[u.site].kind
 	if not JOBS.has(kind) or reserved(u.site, "work", u.id) > 0:
 		choose(u)
+		return
+	if kind == "clinic":
+		colony.medicine.work(u, efficiency)
+		u.work_hours += 1
+		if u.work_hours >= 4 or colony.medicine.score(u, 0) == -INF:
+			choose(u)
 		return
 	var product: String = JOBS[kind][0]
 	var output = float(JOBS[kind][1]) * clampf(efficiency, 0, 1)
@@ -301,7 +317,7 @@ func staffed_count() -> int:
 func animation(u: Dictionary) -> String:
 	if not u.path.is_empty():
 		return "walk"
-	if u.task in ["sleep", "rest"] and arrived(u):
+	if u.task in ["sleep", "rest", "treat"] and arrived(u):
 		return "sit"
 	if u.task == "work" and arrived(u):
 		return "interact-right"

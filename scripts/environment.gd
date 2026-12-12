@@ -4,7 +4,7 @@ const AIR_MAX = 6.0
 const AIR_LOW = 3.0
 const BREATH = 0.23
 const REFILL = 1.6
-const SHELTERS = ["core", "home", "farm", "lab", "workshop", "corridor"]
+const SHELTERS = ["core", "home", "farm", "lab", "workshop", "corridor", "clinic"]
 var colony
 
 func attach(owner: Node3D):
@@ -108,7 +108,7 @@ func redirect(u: Dictionary) -> bool:
 	if not storm and not needs_air:
 		return false
 	# Let indoor meals and sleep continue, and urgent food/water trips reach core.
-	if sheltered and u.task in ["eat", "drink", "sleep", "rest"] and (u.path.is_empty() or not storm):
+	if sheltered and u.task in ["eat", "drink", "sleep", "rest", "treat"] and (u.path.is_empty() or not storm):
 		return false
 	if storm and sheltered and u.task == "work" and colony.buildings.has(u.site) and colony.buildings[u.site].kind in SHELTERS and u.path.is_empty():
 		return false

@@ -88,7 +88,7 @@ func apply_growth(u: Dictionary, announce: bool = true):
 			colony.labor.choose(u)
 
 func eligible(u: Dictionary) -> bool:
-	return age(u) >= ADULT_AGE and u.health >= 75 and u.food >= 50 and u.water >= 50 and u.rest >= 35
+	return age(u) >= ADULT_AGE and u.health >= 75 and u.food >= 50 and u.water >= 50 and u.rest >= 35 and u.get("illness", 0.0) < 35.0 and u.get("injury", 0.0) < 30.0
 
 func alive(id: int) -> Dictionary:
 	for u in colony.units:

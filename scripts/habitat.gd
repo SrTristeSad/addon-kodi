@@ -2,7 +2,7 @@ extends RefCounted
 ## Walkable modular interiors. The human grid opens room cells; fauna keeps the
 ## original obstacle grid. All four sides can be crossed through automatic doors.
 ## Pressure is a shared life-support stock, not a fluid simulation.
-const ROOM_KINDS = ["core", "home", "farm", "lab", "workshop", "corridor"]
+const ROOM_KINDS = ["core", "home", "farm", "lab", "workshop", "corridor", "clinic"]
 const DIRECTIONS = [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]
 const WALL = Color("8199a4")
 const FRAME = Color("354c5c")
@@ -102,6 +102,11 @@ func add_room(p: Vector2i):
 				for z in [-1.38, 1.38]:
 					piece(room, Vector3(0.83, 0.35, 0.83), Vector3(x, 0.26, z), Color("514b42"))
 					piece(room, Vector3(0.66, 0.30, 0.66), Vector3(x, 0.55, z), Color("79ae69"))
+		"clinic":
+			for x in [-1.37, 1.37]:
+				piece(room, Vector3(0.85, 0.35, 0.86), Vector3(x, 0.27, -1.35), FRAME)
+				piece(room, Vector3(0.77, 0.15, 0.78), Vector3(x, 0.52, -1.35), Color("cbe9ea"))
+				piece(room, Vector3(0.78, 0.72, 0.78), Vector3(x, 0.42, 1.35), Color("dce6e8"))
 		"core", "lab", "workshop":
 			for x in [-1.37, 1.37]:
 				piece(room, Vector3(0.83, 0.85, 0.83), Vector3(x, 0.52, -1.36), FRAME)

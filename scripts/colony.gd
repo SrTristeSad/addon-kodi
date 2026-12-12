@@ -8,6 +8,7 @@ const Technology = preload("res://scripts/technology.gd")
 const EnvironmentSim = preload("res://scripts/environment.gd")
 const Habitat = preload("res://scripts/habitat.gd")
 const Robots = preload("res://scripts/robots.gd")
+const Medicine = preload("res://scripts/medicine.gd")
 const CELL = 4.0
 const RADIUS = 12
 const DAY = 24
@@ -23,10 +24,12 @@ const BUILD = {
 	"workshop": ["Oficina", 20, "space/hangar_roundA.glb", Color("bd977a")],
 	"solar_array": ["Solar avançado", 25, "alien/SolarPanel_Ground.gltf", Color("79b4df")],
 	"corridor": ["Corredor", 6, "space/corridor_cross.glb", Color("8aa9b5")],
+	"clinic": ["Hospital", 24, "space/hangar_roundGlass.glb", Color("e1e9e8")],
 	"robot_dock": ["Estação robótica", 22, "space/machine_generator.glb", Color("d3aa54")],
 }
 var habitat = Habitat.new()
 var robots = Robots.new()
+var medicine = Medicine.new()
 var robot_assemble_button: Button
 var robot_rescue_button: Button
 var labor = Labor.new()
@@ -42,7 +45,7 @@ var units = []
 var ecology = Ecology.new()
 var fauna = [] # Shared array owned by ecology, for speed and existing UI.
 var scenes = {}
-var stocks = {"metal": 95.0, "food": 45.0, "water": 45.0, "oxygen": 55.0, "components": 0.0}
+var stocks = {"metal": 95.0, "food": 45.0, "water": 45.0, "oxygen": 55.0, "components": 0.0, "medicine": 4.0}
 var hour = 6
 var speed = 1.0
 var clock = 0.0
@@ -61,7 +64,7 @@ var family_button: Button
 var family_window: AcceptDialog
 var family_picker: OptionButton
 var family_details: RichTextLabel
-const PREFERENCES = ["auto", "farm", "water", "oxygen", "mine", "lab", "workshop"]
+const PREFERENCES = ["auto", "farm", "water", "oxygen", "mine", "lab", "workshop", "clinic"]
 var seed_value = 0
 var camera_pivot: Node3D
 var camera: Camera3D
@@ -84,6 +87,7 @@ var game_menu: MenuButton
 func _ready():
 	habitat.attach(self)
 	robots.attach(self)
+	medicine.attach(self)
 	labor.attach(self)
 	environment.attach(self)
 	technology.attach(self)
@@ -390,6 +394,7 @@ func spawn_human(p: Vector2i, female: bool, child: bool, parents: Array) -> Dict
 	labor.init_unit(u)
 	population.initialize(u, parents)
 	environment.init_unit(u)
+	medicine.init_unit(u)
 	units.append(u)
 	play_anim(model, "idle")
 	environment.sync_visual(u)
@@ -456,7 +461,7 @@ func simulate_hour():
 	environment.advance_weather()
 	var daylight = hour % DAY >= 6 and hour % DAY < 18
 	power = roundi((count_kind("solar") * (12 if daylight else 5) + count_kind("solar_array") * (26 if daylight else 9)) * environment.solar_factor()) + 3
-	demand = count_kind("water") * 2 + count_kind("oxygen") * 2 + count_kind("farm") * 3 + count_kind("mine") * 2 + count_kind("lab") * 3 + count_kind("workshop") * 4 + count_kind("robot_dock") * 3
+	demand = count_kind("water") * 2 + count_kind("oxygen") * 2 + count_kind("farm") * 3 + count_kind("mine") * 2 + count_kind("lab") * 3 + count_kind("workshop") * 4 + count_kind("robot_dock") * 3 + count_kind("clinic") * 3
 	var efficiency = minf(1.0, float(power) / maxf(1.0, demand))
 	# The pressurized network has a small maintenance loss; breathing and
 	# refills are accounted per person in EnvironmentSim.
@@ -466,18 +471,19 @@ func simulate_hour():
 		population.apply_growth(u)
 		population.decay_needs(u)
 		var damage = environment.use_air(u)
+		damage += medicine.update_condition(u, damage)
 		if u.stage != "Bebê" and not environment.redirect(u):
 			labor.tick(u, efficiency)
 		if minf(u.food, u.water) <= 0:
 			damage += 5.0
 		if damage > 0:
 			u.health -= damage / float(u.genes.resilience)
-		else:
+		elif u.illness < 35.0 and u.injury < 30.0:
 			u.health = minf(100.0, u.health + 0.5)
 		if u.health <= 0 or population.age(u) >= u.life_years:
 			dead.append(u)
 	for u in dead:
-		var cause = "Velhice" if population.age(u) >= u.life_years else "Falta de recursos vitais"
+		var cause = "Velhice" if population.age(u) >= u.life_years else ("Síndrome de exaustão" if u.illness > 70.0 else "Falta de recursos vitais")
 		population.record_death(u, cause)
 		message("%s faleceu (%s)." % [u.name, cause])
 		u.node.queue_free()
@@ -563,7 +569,7 @@ func setup_ui():
 	inspect_label.custom_minimum_size.x = 245
 	details.add_child(inspect_label)
 	job_picker = OptionButton.new()
-	for title in ["Prioridade: automática", "Prioridade: agricultura", "Prioridade: água", "Prioridade: oxigênio", "Prioridade: mineração", "Prioridade: pesquisa", "Prioridade: fabricação"]:
+	for title in ["Prioridade: automática", "Prioridade: agricultura", "Prioridade: água", "Prioridade: oxigênio", "Prioridade: mineração", "Prioridade: pesquisa", "Prioridade: fabricação", "Prioridade: medicina"]:
 		job_picker.add_item(title)
 	job_picker.item_selected.connect(set_job_preference)
 	job_picker.disabled = true
@@ -760,11 +766,12 @@ func message(value: String):
 func refresh_ui():
 	if not is_instance_valid(stock_label):
 		return
-	stock_label.text = "Metal %d | Comida %d | Água %d | O2 %d | Comp. %d" % [int(stocks.metal), int(stocks.food), int(stocks.water), int(stocks.oxygen), int(stocks.components)]
+	stock_label.text = "Metal %d | Comida %d | Água %d | O2 %d | Comp. %d | Kits %d" % [int(stocks.metal), int(stocks.food), int(stocks.water), int(stocks.oxygen), int(stocks.components), int(stocks.medicine)]
 	technology.refresh_ui()
 	status_label.text = "DIA %02d  /  %02d:00  /  %sx\nPopulação: %d / %d\nEnergia: %d / %d\nConstruções: %d | Fauna: %d\nOperadores no posto: %d\nEntregas: %d M / %d C / %d A\nNascimentos: %d | Óbitos: %d\nGestações: %d\nSemente: %d" % [int(hour / DAY) + 1, hour % DAY, str(speed), units.size(), count_kind("home") * 6, power, demand, buildings.size(), fauna.size(), labor.staffed_count(), int(labor.delivered.metal), int(labor.delivered.food), int(labor.delivered.water), population.births, population.deaths, population.pregnancies(), seed_value]
 	status_label.text += "\nFlutuantes: %d (%d dom.) | Pred.: %d\nFauna: +%d / -%d | Ovos: %d" % [ecology.count_species("grazer"), ecology.count_species("grazer", true), ecology.count_species("predator"), ecology.births, ecology.deaths, ecology.eggs_collected]
 	status_label.text += "\nRobôs: %d / %d" % [robots.actors.size(), count_kind("robot_dock") * 2]
+	status_label.text += "\nPacientes potenciais: %d" % medicine.demand()
 	status_label.text += "\n" + environment.describe()
 	inspect_label.text = "\nSelecione um colono, construção ou animal."
 	job_picker.disabled = true
@@ -790,6 +797,8 @@ func refresh_ui():
 		if Labor.JOBS.has(b.kind):
 			text += "\nOperador reservado: %d / 1" % staff
 			text += "\nProduz com trabalho e energia."
+		if b.kind == "clinic":
+			text += "\nLeitos reservados: %d / %d\nKits médicos: %.1f" % [labor.reserved(selected_site, "treat"), Medicine.CAPACITY, stocks.medicine]
 		if b.kind == "robot_dock":
 			text += "\nRecarga: %d / 1\nCapacidade global: %d robôs" % [labor.reserved(selected_site, "charge"), count_kind("robot_dock") * 2]
 			robot_assemble_button.visible = true
@@ -826,6 +835,7 @@ func refresh_ui():
 			inspect_label.text += "\nAltura: %d%% | Metab.: %d%%" % [int(u.genes.height * 100), int(u.genes.metabolism * 100)]
 			if u.cargo_amount > 0.001:
 				inspect_label.text += "\nCarga: %.1f %s" % [u.cargo_amount, Labor.NAMES[u.cargo_kind]]
+			inspect_label.text += medicine.inspect(u)
 			job_picker.select(PREFERENCES.find(u.preference))
 			job_picker.disabled = u.child
 			break

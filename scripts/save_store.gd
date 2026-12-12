@@ -2,7 +2,7 @@ extends RefCounted
 ## Local, versioned saves. Variant serialization preserves integer IDs and vectors.
 ## Only plain data is serialized; scene nodes and object deserialization are excluded.
 const MAGIC = 0x47435331
-const VERSION = 5
+const VERSION = 6
 const MAX_BYTES = 32 * 1024 * 1024
 const NUMBER = -1
 const PATHS = {"manual": "user://genesis_manual.gcs", "auto": "user://genesis_auto.gcs"}
@@ -14,7 +14,7 @@ const HUMAN_FIELDS = {"id": TYPE_INT, "name": TYPE_STRING, "female": TYPE_BOOL, 
 	"preference": TYPE_STRING, "genes": TYPE_DICTIONARY, "life_years": NUMBER, "gestation": TYPE_INT,
 	"father_id": TYPE_INT, "recovery_until": TYPE_INT, "affinity": TYPE_DICTIONARY, "stage": TYPE_STRING,
 	"children": TYPE_ARRAY, "couples": TYPE_ARRAY, "generation": TYPE_INT, "position": TYPE_VECTOR3, "yaw": NUMBER,
-	"suit_air": NUMBER, "exposure": NUMBER}
+	"suit_air": NUMBER, "exposure": NUMBER, "illness": NUMBER, "injury": NUMBER, "prenatal_for": TYPE_INT, "care_retry": TYPE_INT}
 const ROBOT_FIELDS = {"id": TYPE_INT, "name": TYPE_STRING, "robot": TYPE_BOOL, "battery": NUMBER, "health": NUMBER,
 	"child": TYPE_BOOL, "job": TYPE_STRING, "task": TYPE_STRING, "site": TYPE_VECTOR2I, "destination": TYPE_VECTOR2I,
 	"path": TYPE_ARRAY, "target": TYPE_STRING, "work_hours": TYPE_INT, "cargo_kind": TYPE_STRING, "cargo_amount": NUMBER,
@@ -124,7 +124,7 @@ func nonnegative(value: Dictionary) -> bool:
 	return true
 
 func upgrade_legacy(s):
-	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4]:
+	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4, 5]:
 		return s
 	var migrated = s.duplicate(true)
 	if migrated.version == 1:
@@ -133,7 +133,14 @@ func upgrade_legacy(s):
 			migrated.stocks.components = 0.0
 		if typeof(migrated.get("labor")) == TYPE_DICTIONARY and typeof(migrated.labor.get("delivered")) == TYPE_DICTIONARY:
 			migrated.labor.delivered.components = 0.0
-	migrated.robots = []
+	if migrated.version <= 4:
+		migrated.robots = []
+	if typeof(migrated.get("stocks")) == TYPE_DICTIONARY:
+		migrated.stocks.medicine = 4.0
+	if typeof(migrated.get("people")) == TYPE_ARRAY:
+		for u in migrated.people:
+			if typeof(u) == TYPE_DICTIONARY:
+				colony.medicine.init_unit(u)
 	if migrated.version <= 3 and typeof(migrated.get("people")) == TYPE_ARRAY:
 		for u in migrated.people:
 			if typeof(u) == TYPE_DICTIONARY:
@@ -166,7 +173,7 @@ func validate(s) -> String:
 		return "Dados da colônia incompletos."
 	if s.hour < 0 or s.clock < 0 or s.clock >= 1.0 or s.next_id < 0 or s.power < 0 or s.demand < 0:
 		return "Relógio ou contadores inválidos."
-	if not shape(s.stocks, {"metal": NUMBER, "food": NUMBER, "water": NUMBER, "oxygen": NUMBER, "components": NUMBER}) or not nonnegative(s.stocks):
+	if not shape(s.stocks, {"metal": NUMBER, "food": NUMBER, "water": NUMBER, "oxygen": NUMBER, "components": NUMBER, "medicine": NUMBER}) or not nonnegative(s.stocks):
 		return "Estoque inválido."
 	if not colony.technology.valid_state(s.technology):
 		return "Pesquisa inválida."
@@ -224,13 +231,15 @@ func validate(s) -> String:
 		live[u.id] = true
 		if u.variant not in ["a", "b", "c"] or not genes_valid(u.genes) or not position(u.position) or u.born > s.hour or u.generation < 0:
 			return "Aparência ou posição de colono inválida."
-		if u.task not in ["idle", "work", "deliver", "eat", "drink", "sleep", "rest", "play", "shelter"] or u.preference not in colony.PREFERENCES or u.stage not in ["Bebê", "Criança", "Adolescente", "Adulto", "Idoso"]:
+		if u.task not in ["idle", "work", "deliver", "eat", "drink", "sleep", "rest", "play", "shelter", "treat"] or u.preference not in colony.PREFERENCES or u.stage not in ["Bebê", "Criança", "Adolescente", "Adulto", "Idoso"]:
 			return "Tarefa ou profissão inválida."
 		if u.suit_air < 0 or u.suit_air > colony.environment.AIR_MAX or u.exposure < 0 or u.exposure > 100:
 			return "Reserva de oxigênio ou exposição inválida."
-		for value in [u.food, u.water, u.rest, u.health]:
+		for value in [u.food, u.water, u.rest, u.health, u.illness, u.injury]:
 			if value < 0 or value > 100:
 				return "Necessidades de colono inválidas."
+		if u.prenatal_for < -1 or u.care_retry < 0 or (u.task == "treat" and s.buildings.get(u.site, "") != "clinic"):
+			return "Atendimento médico inválido."
 		if u.cargo_amount < 0 or u.cargo_kind not in ["", "food", "water", "metal", "components"] or (u.cargo_amount > 0.001 and u.cargo_kind == ""):
 			return "Carga inválida."
 		if (u.site != colony.labor.NONE and not cell(u.site)) or (u.destination != colony.labor.NONE and not cell(u.destination)) or u.path.size() > 625:
