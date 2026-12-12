@@ -21,14 +21,18 @@ jobs:
           chmod +x "$RUNNER_TEMP/godot/godot"
           echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
       - name: Import project (geometry fallback, no external asset packs)
-        run: godot --headless --editor --path . --quit
+        run: |
+          set -o pipefail
+          godot --headless --editor --path . --quit 2>&1 | tee "$RUNNER_TEMP/import.log"
+          if grep -E "SCRIPT ERROR:|Parse Error:|Failed to load script" "$RUNNER_TEMP/import.log"; then exit 1; fi
       - name: Run simulation tests
         shell: bash
         run: |
           failed=0
-          for test in smoke population_smoke ecology_smoke save_smoke; do
+          for test in smoke population_smoke ecology_smoke save_smoke technology_smoke; do
             echo "::group::$test"
-            timeout 90 godot --headless --path . --script "tests/$test.gd" || failed=1
+            timeout 75 godot --headless --path . --script "tests/$test.gd" 2>&1 | tee "$RUNNER_TEMP/$test.log" || failed=1
+            if grep -E "SCRIPT ERROR:|Parse Error:|FAIL:" "$RUNNER_TEMP/$test.log"; then failed=1; fi
             echo "::endgroup::"
           done
           exit "$failed"

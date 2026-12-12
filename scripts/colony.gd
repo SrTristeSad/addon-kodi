@@ -4,6 +4,7 @@ const Labor = preload("res://scripts/labor.gd")
 const Population = preload("res://scripts/population.gd")
 const Ecology = preload("res://scripts/ecology.gd")
 const SaveStore = preload("res://scripts/save_store.gd")
+const Technology = preload("res://scripts/technology.gd")
 const CELL = 4.0
 const RADIUS = 12
 const DAY = 24
@@ -15,8 +16,12 @@ const BUILD = {
 	"oxygen": ["Gerador de O2", 15, "space/machine_generator.glb", Color("9ce2df")],
 	"farm": ["Estufa", 20, "space/hangar_roundGlass.glb", Color("78a962")],
 	"mine": ["Mineradora", 18, "space/machine_wireless.glb", Color("b58ca5")],
+	"lab": ["Laboratório", 18, "alien/GeodesicDome.gltf", Color("82afbe")],
+	"workshop": ["Oficina", 20, "space/hangar_roundA.glb", Color("bd977a")],
+	"solar_array": ["Solar avançado", 25, "alien/SolarPanel_Ground.gltf", Color("79b4df")],
 }
 var labor = Labor.new()
+var technology = Technology.new()
 var population = Population.new()
 var rng = RandomNumberGenerator.new()
 var grid = AStarGrid2D.new()
@@ -27,7 +32,7 @@ var units = []
 var ecology = Ecology.new()
 var fauna = [] # Shared array owned by ecology, for speed and existing UI.
 var scenes = {}
-var stocks = {"metal": 95.0, "food": 45.0, "water": 45.0, "oxygen": 55.0}
+var stocks = {"metal": 95.0, "food": 45.0, "water": 45.0, "oxygen": 55.0, "components": 0.0}
 var hour = 6
 var speed = 1.0
 var clock = 0.0
@@ -46,7 +51,7 @@ var family_button: Button
 var family_window: AcceptDialog
 var family_picker: OptionButton
 var family_details: RichTextLabel
-const PREFERENCES = ["auto", "farm", "water", "oxygen", "mine"]
+const PREFERENCES = ["auto", "farm", "water", "oxygen", "mine", "lab", "workshop"]
 var seed_value = 0
 var camera_pivot: Node3D
 var camera: Camera3D
@@ -68,6 +73,7 @@ var game_menu: MenuButton
 
 func _ready():
 	labor.attach(self)
+	technology.attach(self)
 	population.attach(self)
 	ecology.attach(self)
 	save_store.attach(self)
@@ -289,6 +295,8 @@ func ore_near(p: Vector2i) -> Vector2i:
 	return Vector2i(999, 999)
 
 func can_build(p: Vector2i, kind: String) -> bool:
+	if not BUILD.has(kind) or kind == "core" or not technology.can_build(kind):
+		return false
 	if not free_cell(p) or ecology.plants.has(p) or stocks.metal < BUILD[kind][1]:
 		return false
 	if kind == "mine" and not deposits.has(ore_near(p)):
@@ -319,15 +327,16 @@ func can_build(p: Vector2i, kind: String) -> bool:
 
 func place_building(p: Vector2i, kind: String, initial: bool = false):
 	if not initial and not can_build(p, kind):
-		message("Local ocupado, metal insuficiente ou minério distante.")
+		message("Local inválido, recursos insuficientes ou tecnologia bloqueada.")
 		return
 	var data = BUILD[kind]
-	var model = make_model(data[2], 3.35 if kind != "solar" else 2.9, data[3])
+	var model = make_model(data[2], 3.35 if kind not in ["solar", "solar_array"] else (2.9 if kind == "solar" else 3.6), data[3])
 	model.position = position_of(p)
 	buildings[p] = {"kind": kind, "node": model}
 	grid.set_point_solid(p, true)
 	if not initial:
 		stocks.metal -= data[1]
+		technology.spend_build(kind)
 		labor.on_construction(p)
 		message(data[0] + " construída.")
 		refresh_ui()
@@ -403,8 +412,9 @@ func advance_simulation(seconds: float):
 
 func simulate_hour():
 	hour += 1
-	power = count_kind("solar") * (12 if hour % DAY >= 6 and hour % DAY < 18 else 5) + 3
-	demand = count_kind("water") * 2 + count_kind("oxygen") * 2 + count_kind("farm") * 3 + count_kind("mine") * 2
+	var daylight = hour % DAY >= 6 and hour % DAY < 18
+	power = count_kind("solar") * (12 if daylight else 5) + count_kind("solar_array") * (26 if daylight else 9) + 3
+	demand = count_kind("water") * 2 + count_kind("oxygen") * 2 + count_kind("farm") * 3 + count_kind("mine") * 2 + count_kind("lab") * 3 + count_kind("workshop") * 4
 	var efficiency = minf(1.0, float(power) / maxf(1.0, demand))
 	# Life support consumes oxygen continuously, but machines require staff.
 	stocks.oxygen = maxf(0.0, stocks.oxygen - units.size() * 0.23)
@@ -506,7 +516,7 @@ func setup_ui():
 	inspect_label.custom_minimum_size.x = 245
 	details.add_child(inspect_label)
 	job_picker = OptionButton.new()
-	for title in ["Prioridade: automática", "Prioridade: agricultura", "Prioridade: água", "Prioridade: oxigênio", "Prioridade: mineração"]:
+	for title in ["Prioridade: automática", "Prioridade: agricultura", "Prioridade: água", "Prioridade: oxigênio", "Prioridade: mineração", "Prioridade: pesquisa", "Prioridade: fabricação"]:
 		job_picker.add_item(title)
 	job_picker.item_selected.connect(set_job_preference)
 	job_picker.disabled = true
@@ -525,6 +535,11 @@ func setup_ui():
 	family_button.text = "Registro genealógico"
 	family_button.pressed.connect(open_family)
 	details.add_child(family_button)
+	var research_button = Button.new()
+	research_button.text = "Pesquisa e fabricação"
+	research_button.pressed.connect(technology.open_window)
+	details.add_child(research_button)
+	technology.create_ui(root)
 	family_window = AcceptDialog.new()
 	family_window.title = "Famílias da colônia"
 	family_window.min_size = Vector2i(560, 400)
@@ -554,16 +569,17 @@ func setup_ui():
 	bottom.offset_left = 12
 	bottom.offset_right = -12
 	bottom.offset_bottom = -12
-	bottom.offset_top = -114
+	bottom.offset_top = -168
 	var column = VBoxContainer.new()
 	bottom.add_child(column)
-	var bar = HBoxContainer.new()
+	var bar = GridContainer.new()
+	bar.columns = 5
 	column.add_child(bar)
 	for kind in BUILD:
 		if kind == "core":
 			continue
 		var b = Button.new()
-		b.text = "%s\n%d metal" % [BUILD[kind][0], BUILD[kind][1]]
+		b.text = "%s\n%d metal%s" % [BUILD[kind][0], BUILD[kind][1], " + 4 comp." if kind == "solar_array" else ""]
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.toggle_mode = true
 		b.pressed.connect(select_build.bind(kind))
@@ -655,6 +671,8 @@ func collect_selected():
 	refresh_ui()
 
 func select_build(kind: String):
+	if build_mode != kind and not technology.can_build(kind):
+		return
 	build_mode = "" if build_mode == kind else kind
 	for k in build_buttons:
 		build_buttons[k].set_pressed_no_signal(k == build_mode)
@@ -669,7 +687,8 @@ func message(value: String):
 func refresh_ui():
 	if not is_instance_valid(stock_label):
 		return
-	stock_label.text = "Metal %d  |  Comida %d  |  Água %d  |  O2 %d" % [int(stocks.metal), int(stocks.food), int(stocks.water), int(stocks.oxygen)]
+	stock_label.text = "Metal %d | Comida %d | Água %d | O2 %d | Comp. %d" % [int(stocks.metal), int(stocks.food), int(stocks.water), int(stocks.oxygen), int(stocks.components)]
+	technology.refresh_ui()
 	status_label.text = "DIA %02d  /  %02d:00  /  %sx\nPopulação: %d / %d\nEnergia: %d / %d\nConstruções: %d | Fauna: %d\nOperadores no posto: %d\nEntregas: %d M / %d C / %d A\nNascimentos: %d | Óbitos: %d\nGestações: %d\nSemente: %d" % [int(hour / DAY) + 1, hour % DAY, str(speed), units.size(), count_kind("home") * 6, power, demand, buildings.size(), fauna.size(), labor.staffed_count(), int(labor.delivered.metal), int(labor.delivered.food), int(labor.delivered.water), population.births, population.deaths, population.pregnancies(), seed_value]
 	status_label.text += "\nFlutuantes: %d (%d dom.) | Pred.: %d\nFauna: +%d / -%d | Ovos: %d" % [ecology.count_species("grazer"), ecology.count_species("grazer", true), ecology.count_species("predator"), ecology.births, ecology.deaths, ecology.eggs_collected]
 	inspect_label.text = "\nSelecione um colono, construção ou animal."
@@ -692,6 +711,12 @@ func refresh_ui():
 		if Labor.JOBS.has(b.kind):
 			text += "\nOperador reservado: %d / 1" % staff
 			text += "\nProduz com trabalho e energia."
+		if b.kind == "lab":
+			text += "\n" + technology.research_status()
+		if b.kind == "workshop":
+			text += "\n2 metal → 1 componente.\n" + ("Produção autorizada" if technology.state.fabricate else "Produção desativada")
+		if b.kind == "solar_array":
+			text += "\nEnergia: 26 dia / 9 noite"
 		if b.kind == "mine":
 			var ore = ore_near(selected_site)
 			text += "\nMinério restante: %d" % (int(deposits[ore].amount) if deposits.has(ore) else 0)

@@ -19,15 +19,15 @@ func attach(owner: Node3D):
 
 func genes_for(parents: Array) -> Dictionary:
 	var result = {}
-	for trait in TRAITS:
-		var bounds: Vector2 = TRAIT_BOUNDS[trait]
+	for gene_key in TRAITS:
+		var bounds: Vector2 = TRAIT_BOUNDS[gene_key]
 		var value: float
 		if parents.size() == 2:
-			value = (float(parents[0].genes[trait]) + float(parents[1].genes[trait])) * 0.5
+			value = (float(parents[0].genes[gene_key]) + float(parents[1].genes[gene_key])) * 0.5
 			value += colony.rng.randf_range(-0.08, 0.08) * (bounds.y - bounds.x)
 		else:
 			value = colony.rng.randf_range(bounds.x, bounds.y)
-		result[trait] = clampf(value, bounds.x, bounds.y)
+		result[gene_key] = clampf(value, bounds.x, bounds.y)
 	return result
 
 func initialize(u: Dictionary, parents: Array):

@@ -73,10 +73,10 @@ func run():
 	check(baby.generation == 1 and pop.records[father.id].children.has(baby.id), "Generation and deceased parent's descendants")
 	check(mother.children.has(baby.id) and mother.recovery_until == due + Population.RECOVERY, "Mother genealogy and recovery")
 	check(pop.related(mother.id, baby.id) and pop.related(father.id, baby.id), "Direct family excluded")
-	for trait in Population.TRAITS:
-		var bounds: Vector2 = Population.TRAIT_BOUNDS[trait]
-		var midpoint = (float(mother.genes[trait]) + float(pop.records[father.id].genes[trait])) / 2.0
-		check(absf(float(baby.genes[trait]) - midpoint) <= (bounds.y - bounds.x) * 0.08 + 0.00001, "Hereditary mutation bounds: " + trait)
+	for gene_key in Population.TRAITS:
+		var bounds: Vector2 = Population.TRAIT_BOUNDS[gene_key]
+		var midpoint = (float(mother.genes[gene_key]) + float(pop.records[father.id].genes[gene_key])) / 2.0
+		check(absf(float(baby.genes[gene_key]) - midpoint) <= (bounds.y - bounds.x) * 0.08 + 0.00001, "Hereditary mutation bounds: " + gene_key)
 	colony.labor.choose(baby)
 	check(baby.task == "idle" and baby.path.is_empty(), "Infants cannot take jobs")
 	baby.food = 20.0

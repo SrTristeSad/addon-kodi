@@ -2,7 +2,7 @@ extends RefCounted
 ## Local, versioned saves. Variant serialization preserves integer IDs and vectors.
 ## Only plain data is serialized; scene nodes and object deserialization are excluded.
 const MAGIC = 0x47435331
-const VERSION = 1
+const VERSION = 2
 const MAX_BYTES = 32 * 1024 * 1024
 const NUMBER = -1
 const PATHS = {"manual": "user://genesis_manual.gcs", "auto": "user://genesis_auto.gcs"}
@@ -57,6 +57,7 @@ func snapshot() -> Dictionary:
 		"hour": colony.hour, "clock": colony.clock, "next_id": colony.next_id,
 		"power": colony.power, "demand": colony.demand, "stocks": colony.stocks.duplicate(true),
 		"terrain": colony.terrain_props.duplicate(true), "buildings": buildings, "deposits": deposits,
+		"technology": colony.technology.state.duplicate(true),
 		"people": people, "plants": plants, "animals": animals,
 		"population": {"records": colony.population.records.duplicate(true), "births": colony.population.births,
 			"deaths": colony.population.deaths, "history": colony.population.family_history.duplicate(true)},
@@ -91,9 +92,9 @@ func position(value) -> bool:
 func genes_valid(genes) -> bool:
 	if not shape(genes, {"height": NUMBER, "metabolism": NUMBER, "resilience": NUMBER, "sociability": NUMBER}):
 		return false
-	for trait in colony.population.TRAITS:
-		var bounds = colony.population.TRAIT_BOUNDS[trait]
-		if genes[trait] < bounds.x - 0.00001 or genes[trait] > bounds.y + 0.00001:
+	for gene_key in colony.population.TRAITS:
+		var bounds = colony.population.TRAIT_BOUNDS[gene_key]
+		if genes[gene_key] < bounds.x - 0.00001 or genes[gene_key] > bounds.y + 0.00001:
 			return false
 	return true
 
@@ -109,6 +110,18 @@ func nonnegative(value: Dictionary) -> bool:
 			return false
 	return true
 
+func upgrade_legacy(s):
+	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) != 1:
+		return s
+	var migrated = s.duplicate(true)
+	migrated.version = VERSION
+	migrated.technology = colony.technology.fresh_state()
+	if typeof(migrated.get("stocks")) == TYPE_DICTIONARY:
+		migrated.stocks.components = 0.0
+	if typeof(migrated.get("labor")) == TYPE_DICTIONARY and typeof(migrated.labor.get("delivered")) == TYPE_DICTIONARY:
+		migrated.labor.delivered.components = 0.0
+	return migrated
+
 func validate(s) -> String:
 	if not shape(s, {"version": TYPE_INT}):
 		return "Formato de partida inválido."
@@ -119,12 +132,14 @@ func validate(s) -> String:
 		"terrain": TYPE_DICTIONARY, "buildings": TYPE_DICTIONARY, "deposits": TYPE_DICTIONARY,
 		"people": TYPE_ARRAY, "plants": TYPE_DICTIONARY, "animals": TYPE_ARRAY,
 		"population": TYPE_DICTIONARY, "labor": TYPE_DICTIONARY, "ecology": TYPE_DICTIONARY,
-		"camera": TYPE_DICTIONARY, "events": TYPE_ARRAY, "autosave": TYPE_BOOL}):
+		"camera": TYPE_DICTIONARY, "events": TYPE_ARRAY, "autosave": TYPE_BOOL, "technology": TYPE_DICTIONARY}):
 		return "Dados da colônia incompletos."
 	if s.hour < 0 or s.clock < 0 or s.clock >= 1.0 or s.next_id < 0 or s.power < 0 or s.demand < 0:
 		return "Relógio ou contadores inválidos."
-	if not shape(s.stocks, {"metal": NUMBER, "food": NUMBER, "water": NUMBER, "oxygen": NUMBER}) or not nonnegative(s.stocks):
+	if not shape(s.stocks, {"metal": NUMBER, "food": NUMBER, "water": NUMBER, "oxygen": NUMBER, "components": NUMBER}) or not nonnegative(s.stocks):
 		return "Estoque inválido."
+	if not colony.technology.valid_state(s.technology):
+		return "Pesquisa inválida."
 	if not shape(s.camera, {"position": TYPE_VECTOR3, "yaw": NUMBER, "size": NUMBER}) or not position(s.camera.position) or s.camera.size < 12 or s.camera.size > 90:
 		return "Câmera inválida."
 	if s.events.size() > 4:
@@ -144,7 +159,7 @@ func validate(s) -> String:
 	if s.buildings.get(Vector2i.ZERO, "") != "core":
 		return "Centro de comando ausente."
 	for p in s.buildings:
-		if typeof(s.buildings[p]) != TYPE_STRING or not colony.BUILD.has(s.buildings[p]) or (p != Vector2i.ZERO and s.buildings[p] == "core"):
+		if typeof(s.buildings[p]) != TYPE_STRING or not colony.BUILD.has(s.buildings[p]) or (p != Vector2i.ZERO and s.buildings[p] == "core") or not colony.technology.unlocked(s.buildings[p], s.technology):
 			return "Construção inválida."
 	for item in s.terrain.values():
 		if not shape(item, {"model": TYPE_STRING, "width": NUMBER, "yaw": NUMBER}) or item.model not in ["alien/Rock_1.gltf", "alien/Tree_Spiral_1.gltf"] or item.width <= 0 or item.width > 4:
@@ -184,7 +199,7 @@ func validate(s) -> String:
 		for value in [u.food, u.water, u.rest, u.health]:
 			if value < 0 or value > 100:
 				return "Necessidades de colono inválidas."
-		if u.cargo_amount < 0 or u.cargo_kind not in ["", "food", "water", "metal"] or (u.cargo_amount > 0.001 and u.cargo_kind == ""):
+		if u.cargo_amount < 0 or u.cargo_kind not in ["", "food", "water", "metal", "components"] or (u.cargo_amount > 0.001 and u.cargo_kind == ""):
 			return "Carga inválida."
 		if (u.site != colony.labor.NONE and not cell(u.site)) or (u.destination != colony.labor.NONE and not cell(u.destination)) or u.path.size() > 625:
 			return "Destino inválido."
@@ -203,7 +218,7 @@ func validate(s) -> String:
 	for id in records:
 		if (records[id].death_hour < 0) != live.has(id):
 			return "Registro de vivos e falecidos inconsistente."
-	if not shape(s.labor, {"delivered": TYPE_DICTIONARY, "oxygen_generated": NUMBER}) or not shape(s.labor.delivered, {"food": NUMBER, "water": NUMBER, "metal": NUMBER}) or not nonnegative(s.labor.delivered) or s.labor.oxygen_generated < 0:
+	if not shape(s.labor, {"delivered": TYPE_DICTIONARY, "oxygen_generated": NUMBER}) or not shape(s.labor.delivered, {"food": NUMBER, "water": NUMBER, "metal": NUMBER, "components": NUMBER}) or not nonnegative(s.labor.delivered) or s.labor.oxygen_generated < 0:
 		return "Contadores de produção inválidos."
 	if not shape(s.ecology, {"next_id": TYPE_INT, "births": TYPE_INT, "deaths": TYPE_INT, "hunts": TYPE_INT, "eggs_collected": TYPE_INT}) or not nonnegative(s.ecology) or s.animals.size() > colony.ecology.MAX_TOTAL:
 		return "Contadores da fauna inválidos."
@@ -251,7 +266,7 @@ func read_file(path: String) -> Dictionary:
 	if payload.size() != size or digest(payload) != expected:
 		return failure("Integridade inválida. Tente recuperar o backup.")
 	# bytes_to_var does not permit decoding Objects (unlike its _with_objects variant).
-	var state = bytes_to_var(payload)
+	var state = upgrade_legacy(bytes_to_var(payload))
 	var problem = validate(state)
 	if problem != "":
 		return failure(problem)
@@ -310,6 +325,7 @@ func load_slot(slot: String, backup: bool = false) -> Dictionary:
 	return restore(result.state)
 
 func restore(state: Dictionary) -> Dictionary:
+	state = upgrade_legacy(state)
 	# Validation is completed before changing any live world state.
 	var problem = validate(state)
 	if problem != "":
@@ -334,6 +350,7 @@ func restore(state: Dictionary) -> Dictionary:
 	colony.power = s.power
 	colony.demand = s.demand
 	colony.stocks = s.stocks
+	colony.technology.state = s.technology
 	colony.events = s.events
 	colony.autosave_enabled = s.autosave
 	colony.population.records = s.population.records
@@ -400,6 +417,7 @@ func restore(state: Dictionary) -> Dictionary:
 		colony.select_build(colony.build_mode)
 	colony.cursor.visible = false
 	colony.family_window.hide()
+	colony.technology.close_window()
 	var popup = colony.game_menu.get_popup()
 	popup.set_item_checked(popup.get_item_index(5), colony.autosave_enabled)
 	colony.log_label.text = "REGISTRO\n" + "\n\n".join(PackedStringArray(colony.events))

@@ -3,10 +3,10 @@ extends RefCounted
 ## cannot leave stale locks. Cargo is credited only at the command center.
 const NONE = Vector2i(999, 999)
 const DIRECTIONS = [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]
-const JOBS = {"farm": ["food", 4.0], "water": ["water", 5.0], "oxygen": ["oxygen", 4.5], "mine": ["metal", 3.0]}
-const NAMES = {"food": "comida", "water": "água", "oxygen": "O2", "metal": "metal"}
+const JOBS = {"farm": ["food", 4.0], "water": ["water", 5.0], "oxygen": ["oxygen", 4.5], "mine": ["metal", 3.0], "lab": ["science", 2.0], "workshop": ["components", 1.5]}
+const NAMES = {"food": "comida", "water": "água", "oxygen": "O2", "metal": "metal", "components": "componentes"}
 var colony
-var delivered = {"food": 0.0, "water": 0.0, "metal": 0.0}
+var delivered = {"food": 0.0, "water": 0.0, "metal": 0.0, "components": 0.0}
 var oxygen_generated = 0.0
 
 func attach(owner: Node3D):
@@ -118,6 +118,12 @@ func deliver(u: Dictionary) -> bool:
 	return route_to(u, "deliver", "Transportar " + NAMES[u.cargo_kind], target.dest, target.site)
 
 func job_score(kind: String, u: Dictionary, distance: int) -> float:
+	if kind in ["lab", "workshop"]:
+		if kind == "lab" and not colony.technology.research_available():
+			return -INF
+		if kind == "workshop" and not colony.technology.fabrication_available():
+			return -INF
+		return 34.0 + (25.0 if u.preference == kind else 0.0) - distance * 1.4
 	var stock: String = JOBS[kind][0]
 	var value = float(colony.stocks[stock])
 	var population = maxf(1.0, colony.units.size())
@@ -228,6 +234,25 @@ func work(u: Dictionary, efficiency: float):
 		return
 	var product: String = JOBS[kind][0]
 	var output = float(JOBS[kind][1]) * clampf(efficiency, 0, 1)
+	if kind == "lab":
+		if not colony.technology.research_available():
+			choose(u)
+			return
+		colony.technology.research(output)
+		u.work_hours += 1
+		if u.work_hours >= 4 or not colony.technology.research_available():
+			choose(u)
+		return
+	if kind == "workshop":
+		if not colony.technology.fabrication_available():
+			choose(u)
+			return
+		output = colony.technology.fabricate(output)
+		if output <= 0.001:
+			choose(u)
+			return
+	if kind == "oxygen" and colony.technology.completed("life_support"):
+		output *= 1.25
 	if kind == "mine":
 		var ore = colony.ore_near(u.site)
 		if not colony.deposits.has(ore):

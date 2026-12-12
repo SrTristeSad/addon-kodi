@@ -1,4 +1,4 @@
-# Genesis Colony — protótipo 0.5
+# Genesis Colony — protótipo 0.6
 
 Nome provisório. Jogo offline de gerenciamento de uma colônia espacial em 3D. Projeto Godot 4.3+ (GDScript, renderizador Compatibility), pensado para PC. Não requer servidor ou dependências de terceiros.
 
@@ -63,3 +63,15 @@ A branch `genesis-colony` inclui `.github/workflows/godot-tests.yml`, configurad
 - Quaternius — Ultimate Space Kit (CC0).
 
 Licenças originais acompanham cada pasta de assets. A licença CC0 cobre os assets, não declara licença para o código original do jogo.
+
+## Atualização 0.6 — pesquisa e indústria
+
+- Corrige o identificador reservado `trait` que impedia a compilação de scripts no Godot 4.3.
+- Construa um laboratório (18 metal) e selecione uma pesquisa no menu Pesquisa e fabricação. Colonos adultos precisam chegar ao laboratório e ter energia para produzir pontos.
+- Engenharia industrial (12 pontos) libera oficina (20 metal). Autorize a fabricação no menu: dois metais são convertidos em um componente, com estoque-alvo de 12 unidades, incluindo cargas em trânsito.
+- Suporte vital eficiente (20 pontos) aumenta a produção de oxigênio em 25%. Energia solar avançada (30 pontos) libera uma construção de 25 metal + 4 componentes, com geração de 26 durante o dia e 9 à noite.
+- Pausar ou trocar a pesquisa preserva o progresso. O custo em componentes é cobrado no momento da construção.
+- Salvamentos agora usam o esquema 2; os arquivos do esquema 1 recebem os novos campos com valores iniciais.
+- Testes de integração: `tests/technology_smoke.gd`. O fluxo CI reprova também erros de script presentes no log, mesmo quando o executável termina com código zero.
+
+Os valores de custo e produção são provisórios. A oficina e o solar avançado reutilizam modelos já presentes no pacote.
