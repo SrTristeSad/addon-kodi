@@ -37,7 +37,7 @@ func access(site: Vector2i, start: Vector2i) -> Dictionary:
 func reserved(site: Vector2i, task: String, except_id: int = -1) -> int:
 	var count = 0
 	for u in colony.units + colony.robots.actors:
-		if u.id != except_id and u.health > 0 and u.task == task and u.site == site:
+		if u.id != except_id and u.health > 0 and (u.task == task or (task == "work" and u.task == "board_rover" and colony.ground_transport.driver_vehicle(u).get("task", "") == "work")) and u.site == site:
 			count += 1
 	return count
 
@@ -61,6 +61,7 @@ func route_to(u: Dictionary, task: String, label: String, dest: Vector2i, site: 
 	var route = colony.habitat.route(start, dest)
 	if route.is_empty():
 		return false
+	colony.ground_transport.release(u)
 	u.path = Array(route)
 	if u.node.position.distance_to(colony.position_of(start)) < 0.05:
 		u.path.pop_front()
@@ -75,6 +76,7 @@ func arrived(u: Dictionary) -> bool:
 	return u.destination != NONE and u.path.is_empty() and u.node.position.distance_to(colony.position_of(u.destination)) < 0.1
 
 func idle(u: Dictionary):
+	colony.ground_transport.release(u)
 	u.path.clear()
 	u.task = "idle"
 	u.target = "Aguardando tarefa"
@@ -118,6 +120,8 @@ func sync_cargo(u: Dictionary):
 func deliver(u: Dictionary) -> bool:
 	if u.cargo_amount <= 0.001:
 		return false
+	if colony.ground_transport.request(u, "deliver", Vector2i.ZERO):
+		return true
 	var target = best_access("core", u)
 	if target.is_empty():
 		return false
@@ -251,6 +255,8 @@ func choose(u: Dictionary):
 			best = candidate
 	if not best.is_empty():
 		var kind: String = colony.buildings[best.site].kind
+		if kind == "mine" and colony.ground_transport.request(u, "work", best.site):
+			return
 		route_to(u, "work", "Trabalhar: " + colony.BUILD[kind][0], best.dest, best.site)
 
 func tick(u: Dictionary, efficiency: float):
@@ -258,9 +264,9 @@ func tick(u: Dictionary, efficiency: float):
 		choose(u)
 		return
 	# Urgent personal needs interrupt jobs and deliveries without deleting cargo.
-	if u.task in ["work", "deliver", "play", "treat", "study", "leisure", "hand_mine"] and need(u, true):
+	if u.task in ["work", "deliver", "play", "treat", "study", "leisure", "hand_mine", "board_rover"] and need(u, true):
 		return
-	if u.task in ["work", "deliver", "play", "study", "leisure", "hand_mine"] and colony.medicine.request(u):
+	if u.task in ["work", "deliver", "play", "study", "leisure", "hand_mine", "board_rover"] and colony.medicine.request(u):
 		return
 	if u.task in ["sleep", "rest"] and minf(u.food, u.water) < 18 and need(u, true, false):
 		return
@@ -293,6 +299,8 @@ func tick(u: Dictionary, efficiency: float):
 			choose(u)
 		"work":
 			work(u, efficiency)
+		"board_rover":
+			colony.ground_transport.board(u)
 		"hand_mine":
 			hand_mine(u)
 		"play":
@@ -392,12 +400,15 @@ func work(u: Dictionary, efficiency: float):
 			colony.society.learn(u, kind, efficiency)
 		sync_cargo(u)
 	u.work_hours += 1
-	if u.work_hours >= (4 if product == "oxygen" else 2):
+	var batch_hours = 4 if product == "oxygen" else 2
+	if kind == "mine" and colony.ground_transport.driver_vehicle(u).get("boarded", false):
+		batch_hours = colony.ground_transport.MINING_HOURS
+	if u.work_hours >= batch_hours:
 		choose(u)
 
 func on_construction(cell: Vector2i):
 	for u in colony.units + colony.robots.actors:
-		if not colony.habitat.walkable(cell) and (cell == u.destination or cell in u.path):
+		if (not colony.habitat.walkable(cell) or not colony.ground_transport.driver_vehicle(u).is_empty()) and (cell == u.destination or cell in u.path):
 			choose(u)
 
 func staffed_count() -> int:

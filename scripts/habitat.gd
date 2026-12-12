@@ -21,6 +21,9 @@ func reset():
 	navigation.region = colony.grid.region
 	navigation.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
 	navigation.update()
+	for x in range(-colony.RADIUS, colony.RADIUS + 1):
+		for z in range(-colony.RADIUS, colony.RADIUS + 1):
+			navigation.set_point_weight_scale(Vector2i(x, z), colony.landworks.ROAD_SPEED)
 
 func is_room(p: Vector2i) -> bool:
 	return colony.buildings.has(p) and colony.buildings[p].kind in ROOM_KINDS

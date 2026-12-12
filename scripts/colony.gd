@@ -18,6 +18,7 @@ const RegionView = preload("res://scripts/region_view.gd")
 const VisualActivity = preload("res://scripts/visual_activity.gd")
 const DetailVisual = preload("res://scripts/detail_visual.gd")
 const PlanetTerrain = preload("res://scripts/planet_terrain.gd")
+const GroundTransport = preload("res://scripts/ground_transport.gd")
 const Landworks = preload("res://scripts/landworks.gd")
 const CELL = 4.0
 const RADIUS = 12
@@ -45,10 +46,12 @@ const BUILD = {
 	"guard_post": ["Posto de guarda", 16, "space/hangar_smallA.glb", Color("b2a18a")],
 	"turret": ["Torre defensiva", 24, "space/turret_single.glb", Color("b08065")],
 	"expedition": ["Controle de rover", 22, "space/satelliteDish_large.glb", Color("9bafcf")],
+	"garage": ["Garagem de rover", 28, "space/hangar_smallA.glb", Color("d4a36b")],
 	"landing_pad": ["Plataforma de pouso", 20, "space/platform_large.glb", Color("8198a6")],
 }
 var planet_terrain = PlanetTerrain.new()
 var landworks = Landworks.new()
+var ground_transport = GroundTransport.new()
 var land_buttons = {}
 var relief_enabled = true # Legacy saves retain their original flat playable terrain.
 var exploration = Exploration.new()
@@ -122,12 +125,13 @@ var build_category: OptionButton
 const BUILD_GROUPS = {
 	"Essenciais": ["home", "solar", "water", "oxygen", "farm", "mine"],
 	"Infraestrutura": ["corridor", "lab", "workshop", "solar_array", "school", "clinic"],
-	"Expansão e defesa": ["robot_dock", "guard_post", "turret", "expedition", "landing_pad"],
+	"Expansão e defesa": ["robot_dock", "guard_post", "turret", "expedition", "landing_pad", "garage"],
 	"Terreno e caminhos": ["grade", "road", "remove_road"]
 }
 
 func _ready():
 	landworks.attach(self)
+	ground_transport.attach(self)
 	habitat.attach(self)
 	activity.attach(self)
 	detail_visual.attach(self)
@@ -187,12 +191,14 @@ func reset_grid():
 	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
 	grid.update()
 	habitat.reset()
+	ground_transport.reset()
 	activity.reset()
 	detail_visual.reset()
 
 func set_obstacle(p: Vector2i, solid: bool):
 	grid.set_point_solid(p, solid)
 	habitat.set_obstacle(p, solid)
+	ground_transport.set_obstacle(p, solid)
 
 func place_landing_vehicles():
 	var ship = make_model("space/craft_cargoA.glb", 3.5, Color("b9c9d1"))
@@ -434,7 +440,7 @@ func build_problem(p: Vector2i, kind: String) -> String:
 		return "Componentes insuficientes."
 	if not grid.region.has_point(p):
 		return "Fora do mapa."
-	if not free_cell(p) or ecology.plants.has(p) or landworks.roads.has(p):
+	if not free_cell(p) or ecology.plants.has(p) or landworks.roads.has(p) or ground_transport.occupied(p):
 		return "Célula ocupada. Escolha um espaço livre."
 	if not planet_terrain.level_site(position_of(p), CELL):
 		return "Terreno inclinado. Escolha uma área nivelada."
@@ -442,6 +448,8 @@ func build_problem(p: Vector2i, kind: String) -> String:
 		for off in Labor.DIRECTIONS:
 			if habitat.is_room(p + off) and absf(position_of(p).y - position_of(p + off).y) > PlanetTerrain.MAX_BUILD_VARIATION:
 				return "Módulos adjacentes precisam estar no mesmo nível."
+	if kind == "garage" and ground_transport.parking(p) == Labor.NONE:
+		return "A garagem precisa de uma vaga externa livre."
 	if kind == "corridor" and not habitat.attached_to_room(p):
 		return "O corredor precisa tocar um módulo pressurizado."
 	if kind == "mine" and not deposits.has(ore_near(p)):
@@ -500,6 +508,8 @@ func place_building(p: Vector2i, kind: String, initial: bool = false):
 	if not initial:
 		stocks.metal -= data[1]
 		technology.spend_build(kind)
+		if kind == "garage":
+			ground_transport.add_garage(p)
 		labor.on_construction(p)
 		message(data[0] + " construída.")
 		refresh_ui()
@@ -573,6 +583,8 @@ func walk_units(delta: float):
 				continue
 			u.node.rotation.y = lerp_angle(u.node.rotation.y, atan2(dir.x, dir.z), minf(delta * 8, 1))
 			var factor = landworks.segment_factor(u.path[0], dir)
+			if ground_transport.driving(u):
+				factor *= GroundTransport.SPEED
 			var step = minf(remaining * factor, distance)
 			if robotic:
 				step = minf(step, u.battery / 0.45)
@@ -587,6 +599,7 @@ func walk_units(delta: float):
 			if step >= distance - 0.0001:
 				u.node.position = dest
 				u.path.pop_front()
+		ground_transport.sync(u)
 		play_anim(u.node, labor.animation(u))
 		if not robotic:
 			environment.sync_visual(u)
@@ -640,6 +653,7 @@ func simulate_hour():
 			dead.append(u)
 	for u in dead:
 		var cause = "Velhice" if population.age(u) >= u.life_years else ("Ferimentos" if u.injury >= 45.0 else ("Síndrome de exaustão" if u.illness > 70.0 else "Falta de recursos vitais"))
+		ground_transport.release(u)
 		population.record_death(u, cause)
 		message("%s faleceu (%s)." % [u.name, cause])
 		u.node.queue_free()
@@ -898,7 +912,7 @@ func setup_ui():
 		if kind == "core":
 			continue
 		var b = Button.new()
-		b.text = "%s\n%d metal%s" % [BUILD[kind][0], BUILD[kind][1], " + 4 comp." if kind == "solar_array" else (" + 3 comp." if kind == "turret" else "")]
+		b.text = "%s\n%d metal%s" % [BUILD[kind][0], BUILD[kind][1], " + 4 comp." if kind == "solar_array" else (" + 3 comp." if kind in ["turret", "garage"] else "")]
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.toggle_mode = true
 		b.pressed.connect(select_build.bind(kind))
@@ -1050,6 +1064,7 @@ func refresh_ui():
 	status_label.text += "\n" + defense.status()
 	status_label.text += "\n" + trade.status()
 	status_label.text += "\n" + exploration.status()
+	status_label.text += "\nRovers terrestres: %d" % ground_transport.vehicles.size()
 	status_label.text += "\nCaminhos: %d | Terreno nivelado: %d" % [landworks.roads.size(), landworks.graded.size()]
 	status_label.text += "\nMoradores regionais: %d" % settlements.residents.size()
 	status_label.text += "\n" + environment.describe()
@@ -1081,6 +1096,9 @@ func refresh_ui():
 		if Labor.JOBS.has(b.kind):
 			text += "\nOperador reservado: %d / 1" % staff
 			text += "\nProduz com trabalho e energia."
+		if b.kind == "garage":
+			var v = ground_transport.vehicles.get(selected_site, {})
+			text += "\nRover: " + ("Em uso" if v.get("driver", -1) != -1 else "Estacionado") + "\nTransporte automático de minério.\nVelocidade: +65%"
 		if b.kind == "guard_post":
 			text += "\n1 guarda | Equipamento: 3 M + 1 comp.\nDisparo: 1 metal"
 		if b.kind == "turret":

@@ -224,3 +224,13 @@ Os 18 testes da versão 0.19 passaram (GitHub Actions 48995886014).
 No menu de construção, escolha **Terreno e caminhos**. O nivelamento custa 4 metais e coloca os nove pontos do terreno de uma célula no nível zero do planalto. O terreno real e a seleção do mouse passam a usar a nova altura. Células com objetos, atores ou caminhos na área de influência são protegidas; não há demolição automática. O caminho custa 2 metais, segue o relevo e continua transitável. Segmentos entre duas células pavimentadas aumentam em 30% a velocidade horizontal de humanos e robôs; a bateria dos robôs continua sendo debitada por distância. Remover um caminho é gratuito e não devolve metal. Edifícios não podem sobrepor caminhos. A seleção de rotas continua usando a navegação existente (ainda não otimiza pelo tempo de viagem). As operações são instantâneas, sem equipe de obra; rampas, pontes e veículos dirigíveis ainda não estão implementados.
 
 Salvamento versão 17: armazena as células niveladas e pavimentadas, reconstruindo o relevo a partir da semente antes de restaurar objetos e atores. Salvamentos anteriores recebem conjuntos vazios. `tests/landworks_smoke.gd` cobre custos, proteção de células, movimento, reconstrução e migração.
+
+### 0.24 — Logística terrestre
+
+- Garagem com um rover incluso: 28 metais e 3 componentes, após Engenharia industrial.
+- Mineradores adultos podem reservar um rover próximo (até duas células de caminhada), embarcar no local e dirigir até o acesso externo da mineradora ou do centro de comando.
+- A velocidade do rover é 1,65 vezes a velocidade a pé; a pavimentação continua dando bônus entre células pavimentadas. As rotas humanas, robóticas e veiculares atribuem peso menor às células pavimentadas.
+- Com o rover, o minerador coleta por até quatro horas (normalmente duas), reduzindo viagens; transporta apenas o minério efetivamente extraído, sem criação ou duplicação de recursos. Veículos não entram nos módulos; necessidades vitais e alertas interrompem a tarefa e liberam o veículo no local.
+- Salvamento 18 registra as garagens, as vagas de estacionamento e as reservas de condutor. Salvamentos anteriores começam sem frota.
+- Limitações: rover de mineração de uma célula, sem física, combustível, manutenção, assentos animados ou limite físico de carga. A entrega no centro de comando é feita pelo acesso externo. O estacionamento usa a célula mais próxima ao interromper uma viagem.
+- Teste: `ground_transport_smoke.gd` (embarque, reserva, rota, conservação de carga e restauração).

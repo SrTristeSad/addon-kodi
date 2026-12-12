@@ -16,7 +16,7 @@ func reset():
 	road_nodes.clear()
 
 func occupied(p: Vector2i) -> bool:
-	if not colony.free_cell(p) or colony.ecology.plants.has(p):
+	if not colony.free_cell(p) or colony.ecology.plants.has(p) or colony.ground_transport.occupied(p):
 		return true
 	for u in colony.units + colony.robots.actors + colony.fauna:
 		if colony.cell_of(u.node.position) == p:
@@ -63,6 +63,8 @@ func execute(p: Vector2i, kind: String) -> bool:
 			add_road_visual(p)
 		"remove_road":
 			roads.erase(p)
+			colony.habitat.navigation.set_point_weight_scale(p, ROAD_SPEED)
+			colony.ground_transport.set_road(p, false)
 			if road_nodes.has(p):
 				road_nodes[p].free()
 				road_nodes.erase(p)
@@ -75,6 +77,8 @@ func apply_grades():
 		colony.planet_terrain.flatten_cell(p, colony.CELL)
 
 func add_road_visual(p: Vector2i):
+	colony.habitat.navigation.set_point_weight_scale(p, 1.0)
+	colony.ground_transport.set_road(p, true)
 	var surface = SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var c = colony.position_of(p)

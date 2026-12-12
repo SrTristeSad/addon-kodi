@@ -2,7 +2,7 @@ extends RefCounted
 ## Local, versioned saves. Variant serialization preserves integer IDs and vectors.
 ## Only plain data is serialized; scene nodes and object deserialization are excluded.
 const MAGIC = 0x47435331
-const VERSION = 17
+const VERSION = 18
 const MAX_BYTES = 32 * 1024 * 1024
 const NUMBER = -1
 const PATHS = {"manual": "user://genesis_manual.gcs", "auto": "user://genesis_auto.gcs"}
@@ -70,6 +70,7 @@ func snapshot() -> Dictionary:
 	return {"version": VERSION, "seed": colony.seed_value, "relief": colony.relief_enabled, "rng_state": colony.rng.state,
 		"hour": colony.hour, "clock": colony.clock, "next_id": colony.next_id,
 		"power": colony.power, "demand": colony.demand, "stocks": colony.stocks.duplicate(true),
+		"ground_transport": colony.ground_transport.vehicles.duplicate(true),
 		"landworks": {"graded": colony.landworks.graded.duplicate(), "roads": colony.landworks.roads.duplicate()},
 		"terrain": colony.terrain_props.duplicate(true), "buildings": buildings, "deposits": deposits,
 		"technology": colony.technology.state.duplicate(true), "trade": colony.trade.state.duplicate(true), "exploration": colony.exploration.state.duplicate(true), "settlements": colony.settlements.state.duplicate(true),
@@ -126,7 +127,7 @@ func nonnegative(value: Dictionary) -> bool:
 	return true
 
 func upgrade_legacy(s):
-	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]:
+	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]:
 		return s
 	var migrated = s.duplicate(true)
 	if migrated.version == 1:
@@ -186,6 +187,8 @@ func upgrade_legacy(s):
 		migrated.relief = false
 	if not migrated.has("landworks"):
 		migrated.landworks = {"graded": {}, "roads": {}}
+	if not migrated.has("ground_transport"):
+		migrated.ground_transport = {}
 	migrated.version = VERSION
 	return migrated
 
@@ -196,7 +199,7 @@ func validate(s) -> String:
 		return "Versão de salvamento incompatível."
 	if not shape(s, {"seed": TYPE_INT, "relief": TYPE_BOOL, "rng_state": TYPE_INT, "hour": TYPE_INT, "clock": NUMBER,
 		"next_id": TYPE_INT, "power": NUMBER, "demand": NUMBER, "stocks": TYPE_DICTIONARY,
-		"landworks": TYPE_DICTIONARY, "terrain": TYPE_DICTIONARY, "buildings": TYPE_DICTIONARY, "deposits": TYPE_DICTIONARY,
+		"ground_transport": TYPE_DICTIONARY, "landworks": TYPE_DICTIONARY, "terrain": TYPE_DICTIONARY, "buildings": TYPE_DICTIONARY, "deposits": TYPE_DICTIONARY,
 		"people": TYPE_ARRAY, "plants": TYPE_DICTIONARY, "animals": TYPE_ARRAY, "robots": TYPE_ARRAY,
 		"population": TYPE_DICTIONARY, "labor": TYPE_DICTIONARY, "ecology": TYPE_DICTIONARY,
 		"camera": TYPE_DICTIONARY, "events": TYPE_ARRAY, "autosave": TYPE_BOOL, "technology": TYPE_DICTIONARY, "trade": TYPE_DICTIONARY, "exploration": TYPE_DICTIONARY, "settlements": TYPE_DICTIONARY}):
@@ -267,7 +270,7 @@ func validate(s) -> String:
 		live[u.id] = true
 		if u.variant not in (colony.FEMALE_VARIANTS if u.female else colony.MALE_VARIANTS) or not genes_valid(u.genes) or not position(u.position) or u.born > s.hour or u.generation < 0:
 			return "Aparência ou posição de colono inválida."
-		if u.task not in ["idle", "work", "deliver", "eat", "drink", "sleep", "rest", "play", "shelter", "treat", "study", "leisure", "evacuate", "hand_mine"] or u.preference not in colony.PREFERENCES or u.stage not in ["Bebê", "Criança", "Adolescente", "Adulto", "Idoso"]:
+		if u.task not in ["idle", "work", "deliver", "eat", "drink", "sleep", "rest", "play", "shelter", "treat", "study", "leisure", "evacuate", "hand_mine", "board_rover"] or u.preference not in colony.PREFERENCES or u.stage not in ["Bebê", "Criança", "Adolescente", "Adulto", "Idoso"]:
 			return "Tarefa ou profissão inválida."
 		if u.task == "hand_mine" and (u.child or not cell(u.site) or absi(u.site.x - u.destination.x) + absi(u.site.y - u.destination.y) != 1):
 			return "Mineração manual inválida."
@@ -298,6 +301,8 @@ func validate(s) -> String:
 		for ids in [u.parents, u.children, u.couples]:
 			if not ids_valid(ids, records):
 				return "Família de colono inválida."
+	if not colony.ground_transport.valid_state(s.ground_transport, s):
+		return "Transporte terrestre inválido."
 	if not colony.settlements.valid_state(s.settlements, s.exploration, s.people):
 		return "Colônia secundária inválida."
 	for id in records:
@@ -530,6 +535,7 @@ func restore(state: Dictionary) -> Dictionary:
 		colony.ecology.animals.append(a)
 		colony.ecology.grow(a)
 		colony.play_anim(model, spec.idle if a.path.is_empty() else spec.move)
+	colony.ground_transport.restore(s.ground_transport)
 	# Restore after all scene reconstruction, so loading consumes no simulation RNG.
 	colony.rng.state = s.rng_state
 	colony.camera_pivot.position = s.camera.position

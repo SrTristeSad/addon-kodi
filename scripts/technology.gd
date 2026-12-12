@@ -34,18 +34,20 @@ func requirements_met(id: String, data: Dictionary = {}) -> bool:
 
 func unlocked(kind: String, data: Dictionary = {}) -> bool:
 	match kind:
-		"workshop", "robot_dock", "guard_post", "turret", "expedition":
+		"workshop", "robot_dock", "guard_post", "turret", "expedition", "garage":
 			return completed("fabrication", data)
 		"solar_array":
 			return completed("solar_energy", data)
 	return true
 
 func can_build(kind: String) -> bool:
-	return unlocked(kind) and (kind != "solar_array" or colony.stocks.components >= SOLAR_COMPONENTS) and (kind != "turret" or colony.stocks.components >= colony.defense.TURRET_COMPONENTS)
+	return unlocked(kind) and (kind != "solar_array" or colony.stocks.components >= SOLAR_COMPONENTS) and (kind != "turret" or colony.stocks.components >= colony.defense.TURRET_COMPONENTS) and (kind != "garage" or colony.stocks.components >= colony.ground_transport.COMPONENTS)
 
 func spend_build(kind: String):
 	if kind == "solar_array":
 		colony.stocks.components -= SOLAR_COMPONENTS
+	if kind == "garage":
+		colony.stocks.components -= colony.ground_transport.COMPONENTS
 	if kind == "turret":
 		colony.stocks.components -= colony.defense.TURRET_COMPONENTS
 
