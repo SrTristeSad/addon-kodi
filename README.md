@@ -1,4 +1,4 @@
-# Genesis Colony — protótipo 0.7
+# Genesis Colony — protótipo 0.8
 
 Nome provisório. Jogo offline de gerenciamento de uma colônia espacial em 3D. Projeto Godot 4.3+ (GDScript, renderizador Compatibility), pensado para PC. Não requer servidor ou dependências de terceiros.
 
@@ -16,7 +16,7 @@ Se clonou a branch, coloque os três ZIPs originais em uma pasta: `kenney_mini-c
 python import_assets.py caminho/para/os/zips
 ```
 
-O script extrai somente os 28 modelos usados/reservados pelo protótipo, textura e licenças. Os assets ficam em `assets/`, ignorado pelo Git. Sem eles, o projeto tenta usar formas geométricas provisórias; recomenda-se o pacote completo para testar a arte.
+O script extrai somente os 29 modelos usados/reservados pelo protótipo, textura e licenças. Os assets ficam em `assets/`, ignorado pelo Git. Sem eles, o projeto tenta usar formas geométricas provisórias; recomenda-se o pacote completo para testar a arte.
 
 ## Controles
 
@@ -51,11 +51,11 @@ Cinco colonos adultos, um centro de comando, habitação, painel solar, água, o
 
 ## Limitações / próxima etapa
 
-Ainda falta validar a execução e o visual no Godot real. O ambiente de autoria não tem o executável do Godot e não consegue baixá-lo. O importador foi executado e a integridade dos arquivos/modelos foi verificada estaticamente. O teste headless ampliado está em `tests/smoke.gd` e precisa ser executado no computador com Godot: `godot --headless --path . --script tests/smoke.gd`. Verifica construção, reserva, chegada, extração, transporte, preempção por sede, produção sem trabalhadores, saldo não negativo e progressão da simulação. O balanceamento, encaixe visual das caixas e animações ainda precisam de teste real. O teste adicional `godot --headless --path . --script tests/population_smoke.gd` cobre afinidade, gestação, herança, parentesco, fases da vida e genealogia após morte. O teste `godot --headless --path . --script tests/ecology_smoke.gd` cobre alimentação, regeneração, gestação, maturidade, confiança, custos, ovos, detecção de predador, fuga, caça, fome e extinção. Os testes aguardam execução real. O teste adicional `godot --headless --path . --script tests/save_smoke.gd` cobre gravação e leitura, relógio, RNG, reconstrução de mapa, carga, gravidez, parentes falecidos, vínculos familiares após carregar, animais, câmera, backup e recusa de arquivo corrompido. Ainda precisa ser executado dentro do Godot. Não há interiores, cuidadores físicos para bebês, modelos infantis próprios, trajes espaciais adaptados, construção/demolição avançada, separações ou relacionamentos não reprodutivos completos. A simulação de casais nesta versão é limitada a pares reprodutivos; escala temporal e limites de idade são escolhas provisórias de balanceamento. Os parâmetros da ecologia e nomes das espécies também são provisórios. Os animais não têm cercas, colisões físicas completas ou tarefas de manejo. A percepção por distância não considera linha de visão ou altura dos obstáculos, e criaturas voadoras podem cruzar construções. Não há garantia de estabilidade populacional a longo prazo sem teste real na engine.
+Ainda falta validar a execução e o visual no Godot real. O ambiente de autoria não tem o executável do Godot e não consegue baixá-lo. O importador foi executado e a integridade dos arquivos/modelos foi verificada estaticamente. O teste headless ampliado está em `tests/smoke.gd` e precisa ser executado no computador com Godot: `godot --headless --path . --script tests/smoke.gd`. Verifica construção, reserva, chegada, extração, transporte, preempção por sede, produção sem trabalhadores, saldo não negativo e progressão da simulação. O balanceamento, encaixe visual das caixas e animações ainda precisam de teste real. O teste adicional `godot --headless --path . --script tests/population_smoke.gd` cobre afinidade, gestação, herança, parentesco, fases da vida e genealogia após morte. O teste `godot --headless --path . --script tests/ecology_smoke.gd` cobre alimentação, regeneração, gestação, maturidade, confiança, custos, ovos, detecção de predador, fuga, caça, fome e extinção. Os testes aguardam execução real. O teste adicional `godot --headless --path . --script tests/save_smoke.gd` cobre gravação e leitura, relógio, RNG, reconstrução de mapa, carga, gravidez, parentes falecidos, vínculos familiares após carregar, animais, câmera, backup e recusa de arquivo corrompido. Ainda precisa ser executado dentro do Godot. Os interiores são modulares em grade; ainda não há cuidadores físicos para bebês, modelos infantis próprios, trajes espaciais adaptados, construção/demolição avançada, separações ou relacionamentos não reprodutivos completos. A simulação de casais nesta versão é limitada a pares reprodutivos; escala temporal e limites de idade são escolhas provisórias de balanceamento. Os parâmetros da ecologia e nomes das espécies também são provisórios. Os animais não têm cercas, colisões físicas completas ou tarefas de manejo. A percepção por distância não considera linha de visão ou altura dos obstáculos, e criaturas voadoras podem cruzar construções. Não há garantia de estabilidade populacional a longo prazo sem teste real na engine.
 
 ## Testes automatizados
 
-A branch `genesis-colony` inclui `.github/workflows/godot-tests.yml`, configurado para executar quatro testes headless no Godot 4.3 após pushes nessa branch. O repositório público não contém os pacotes de arte, então o CI testa a lógica usando as formas geométricas de fallback, não a aparência dos modelos reais. A execução e seu resultado devem ser consultados na aba Actions.
+A branch `genesis-colony` inclui `.github/workflows/godot-tests.yml`, configurado para executar sete testes headless no Godot 4.3 após pushes nessa branch. O repositório público não contém os pacotes de arte, então o CI testa a lógica usando as formas geométricas de fallback, não a aparência dos modelos reais. A execução e seu resultado devem ser consultados na aba Actions.
 
 ## Créditos
 
@@ -85,3 +85,12 @@ Os valores de custo e produção são provisórios. A oficina e o solar avançad
 - Salvamento versão 3 migra versões 1 e 2, preserva reservas e exposição.
 - Mineração seleciona a jazida mais próxima com desempate determinístico, corrigindo a provável causa do teste Ore conservation em mapas aleatórios.
 - Novo teste: `godot --headless --path . --script tests/environment_smoke.gd`. CI da versão 0.6 compilou, quatro testes passaram e o teste geral falhou em Ore conservation. A validação da versão 0.7 depende da execução do Godot.
+
+## 0.8 — Interiores modulares
+
+- Centro de comando, habitação, estufa, laboratório e oficina agora são células internas caminháveis. O botão **Mostrar interiores** alterna a visualização em corte (piso, paredes, portas deslizantes e mobiliário provisório) com os modelos externos originais. As tarefas nesses módulos terminam dentro deles; máquinas externas mantêm acesso lateral.
+- Corredor (6 metal): construa junto a um módulo habitável ou outro corredor. Conecta células adjacentes em uma passagem contínua. Adicionado o modelo CC0 `corridor_cross.glb` do Space Kit da Kenney.
+- A grade humana permite atravessar interiores; a grade dos animais continua bloqueando estruturas para predadores terrestres. Herbívoros voadores continuam podendo sobrevoar a base. As portas são visuais/automáticas; não há ciclo temporizado de eclusa nem simulação de descompressão por sala.
+- Oxigênio e abrigo agora dependem de estar dentro do módulo, não simplesmente ao lado da construção. Bebês continuam sob cuidado abstrato, mas nascem no módulo habitacional mais próximo. Crianças brincam preferencialmente na habitação. A reserva de oxigênio permanece compartilhada; mobiliário e ocupação individual de camas são aproximados.
+- Salvamentos versão 4 migram versões 1–3, convertendo destinos externos antigos em destinos internos quando aplicável. A navegação e os elementos visuais são reconstruídos a partir das construções salvas.
+- Teste `godot --headless --path . --script tests/habitat_smoke.gd`: valida construção, custo, caminhos humanos e animais, oxigênio, migração e restauração. Todos os seis testes da versão 0.7 passaram no GitHub Actions (run 48981545672). A versão 0.8 deve ser executada para confirmar regressões e aparência com os assets reais.

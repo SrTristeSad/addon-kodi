@@ -6,6 +6,7 @@ const Ecology = preload("res://scripts/ecology.gd")
 const SaveStore = preload("res://scripts/save_store.gd")
 const Technology = preload("res://scripts/technology.gd")
 const EnvironmentSim = preload("res://scripts/environment.gd")
+const Habitat = preload("res://scripts/habitat.gd")
 const CELL = 4.0
 const RADIUS = 12
 const DAY = 24
@@ -20,7 +21,9 @@ const BUILD = {
 	"lab": ["Laboratório", 18, "alien/GeodesicDome.gltf", Color("82afbe")],
 	"workshop": ["Oficina", 20, "space/hangar_roundA.glb", Color("bd977a")],
 	"solar_array": ["Solar avançado", 25, "alien/SolarPanel_Ground.gltf", Color("79b4df")],
+	"corridor": ["Corredor", 6, "space/corridor_cross.glb", Color("8aa9b5")],
 }
+var habitat = Habitat.new()
 var labor = Labor.new()
 var environment = EnvironmentSim.new()
 var technology = Technology.new()
@@ -74,6 +77,7 @@ var pending_backup = false
 var game_menu: MenuButton
 
 func _ready():
+	habitat.attach(self)
 	labor.attach(self)
 	environment.attach(self)
 	technology.attach(self)
@@ -120,14 +124,19 @@ func reset_grid():
 	grid.region = Rect2i(-RADIUS, -RADIUS, RADIUS * 2 + 1, RADIUS * 2 + 1)
 	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
 	grid.update()
+	habitat.reset()
+
+func set_obstacle(p: Vector2i, solid: bool):
+	grid.set_point_solid(p, solid)
+	habitat.set_obstacle(p, solid)
 
 func place_landing_vehicles():
 	var ship = make_model("space/craft_cargoA.glb", 3.5, Color("b9c9d1"))
 	ship.position = position_of(Vector2i(-3, -3))
-	grid.set_point_solid(Vector2i(-3, -3), true)
+	set_obstacle(Vector2i(-3, -3), true)
 	var rover = make_model("alien/Rover_1.gltf", 2.7, Color("cbb38b"))
 	rover.position = position_of(Vector2i(2, 2))
-	grid.set_point_solid(Vector2i(2, 2), true)
+	set_obstacle(Vector2i(2, 2), true)
 
 func setup_view():
 	var env = WorldEnvironment.new()
@@ -223,14 +232,14 @@ func place_deposit(p: Vector2i, amount: float):
 	var model = make_model("space/rock_crystals.glb", 2.2, Color("91cee0"))
 	model.position = position_of(p)
 	deposits[p] = {"amount": amount, "node": model}
-	grid.set_point_solid(p, true)
+	set_obstacle(p, true)
 
 func place_decoration(p: Vector2i, path: String, width: float, yaw: float):
 	var model = make_model(path, width, Color("ae776e"))
 	model.position = position_of(p)
 	model.rotation.y = yaw
 	terrain_props[p] = {"model": path, "width": width, "yaw": yaw}
-	grid.set_point_solid(p, true)
+	set_obstacle(p, true)
 
 func make_model(path: String, width: float, color: Color, human: bool = false) -> Node3D:
 	var holder = Node3D.new()
@@ -308,21 +317,23 @@ func can_build(p: Vector2i, kind: String) -> bool:
 		return false
 	if not free_cell(p) or ecology.plants.has(p) or stocks.metal < BUILD[kind][1]:
 		return false
+	if kind == "corridor" and not habitat.attached_to_room(p):
+		return false
 	if kind == "mine" and not deposits.has(ore_near(p)):
 		return false
 	var open_sides = 0
 	for off in Labor.DIRECTIONS:
-		if free_cell(p + off):
+		if habitat.walkable(p + off):
 			open_sides += 1
 	if open_sides == 0:
 		return false
 	for off in Labor.DIRECTIONS:
 		var neighbor = p + off
-		if buildings.has(neighbor):
+		if buildings.has(neighbor) and not habitat.is_room(neighbor):
 			var exits = 0
 			for d in Labor.DIRECTIONS:
 				var q = neighbor + d
-				if q != p and free_cell(q):
+				if (q != p and habitat.walkable(q)) or (q == p and kind in Habitat.ROOM_KINDS):
 					exits += 1
 			if exits == 0:
 				return false
@@ -342,7 +353,8 @@ func place_building(p: Vector2i, kind: String, initial: bool = false):
 	var model = make_model(data[2], 3.35 if kind not in ["solar", "solar_array"] else (2.9 if kind == "solar" else 3.6), data[3])
 	model.position = position_of(p)
 	buildings[p] = {"kind": kind, "node": model}
-	grid.set_point_solid(p, true)
+	set_obstacle(p, true)
+	habitat.add_room(p)
 	if not initial:
 		stocks.metal -= data[1]
 		technology.spend_build(kind)
@@ -364,7 +376,7 @@ func spawn_human(p: Vector2i, female: bool, child: bool, parents: Array) -> Dict
 	if not parents.is_empty():
 		letter = parents[rng.randi_range(0, parents.size() - 1)].variant
 	var model = make_model("human/character-" + sex + "-" + letter + ".glb", 1.65, Color("c3a8da") if female else Color("a6c6e2"), true)
-	model.position = position_of(nearest_free(p))
+	model.position = position_of(habitat.nearest_home(p) if child and count_kind("home") > 0 else nearest_free(p))
 	var names = ["Lia", "Mara", "Nina", "Iris", "Luna"] if female else ["Alex", "Caio", "Noah", "Davi", "Theo"]
 	var u = {"id": next_id, "name": names[rng.randi_range(0, names.size() - 1)] + " " + str(next_id), "node": model, "female": female, "variant": letter, "child": child, "born": hour, "parents": [], "food": 90.0, "water": 90.0, "rest": 85.0, "health": 100.0, "path": [], "target": "", "partner": -1, "bond": 0, "job": ["farm", "water", "oxygen", "mine", "solar"][next_id % 5]}
 	for parent in parents:
@@ -411,6 +423,7 @@ func walk_units(delta: float):
 		play_anim(u.node, labor.animation(u))
 		environment.sync_visual(u)
 	ecology.move(delta)
+	habitat.update_doors(delta)
 
 func advance_simulation(seconds: float):
 	# Split large frames at hour boundaries; fast-forward uses identical rules.
@@ -554,6 +567,11 @@ func setup_ui():
 	family_button.text = "Registro genealógico"
 	family_button.pressed.connect(open_family)
 	details.add_child(family_button)
+	var cutaway_button = CheckButton.new()
+	cutaway_button.text = "Mostrar interiores"
+	cutaway_button.button_pressed = habitat.cutaway
+	cutaway_button.toggled.connect(habitat.set_cutaway)
+	details.add_child(cutaway_button)
 	var research_button = Button.new()
 	research_button.text = "Pesquisa e fabricação"
 	research_button.pressed.connect(technology.open_window)
@@ -743,7 +761,7 @@ func refresh_ui():
 		if b.kind == "home":
 			text += "\nCamas ocupadas: %d / 6" % labor.reserved(selected_site, "sleep")
 		if b.kind in EnvironmentSim.SHELTERS:
-			text += "\nAbrigo pressurizado / recarga EVA"
+			text += "\nInterior pressurizado / recarga EVA\nPessoas no módulo: %d" % habitat.occupancy(selected_site)
 		inspect_label.text = text
 	for u in units:
 		if u.id == selected:
@@ -753,7 +771,7 @@ func refresh_ui():
 					partner_name = v.name
 			inspect_label.text = "\n%s  •  %s\n%s\nSaciedade: %d%%\nHidratação: %d%%\nDescanso: %d%%\nSaúde: %d%%\nPar: %s" % [u.name, u.stage + " (%d anos)" % int(population.age(u)), u.target, int(u.food), int(u.water), int(u.rest), int(u.health), partner_name]
 			inspect_label.text += "\nGeração: %d | Filhos: %d" % [u.generation + 1, u.children.size()]
-			inspect_label.text += "\nO2 traje: %d%% | Exposição: %d%%\n%s" % [int(u.suit_air / EnvironmentSim.AIR_MAX * 100), int(u.exposure), "Pressurizado" if environment.breathable(u) else "EVA"]
+			inspect_label.text += "\nO2 traje: %d%% | Exposição: %d%%\n%s" % [int(u.suit_air / EnvironmentSim.AIR_MAX * 100), int(u.exposure), "Interior pressurizado" if environment.breathable(u) else "EVA"]
 			if u.gestation >= 0:
 				inspect_label.text += "\nGravidez: %d%%" % int(clampf(1.0 - float(u.gestation - hour) / Population.GESTATION, 0.0, 1.0) * 100)
 			elif hour < u.recovery_until:

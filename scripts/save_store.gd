@@ -2,7 +2,7 @@ extends RefCounted
 ## Local, versioned saves. Variant serialization preserves integer IDs and vectors.
 ## Only plain data is serialized; scene nodes and object deserialization are excluded.
 const MAGIC = 0x47435331
-const VERSION = 3
+const VERSION = 4
 const MAX_BYTES = 32 * 1024 * 1024
 const NUMBER = -1
 const PATHS = {"manual": "user://genesis_manual.gcs", "auto": "user://genesis_auto.gcs"}
@@ -112,7 +112,7 @@ func nonnegative(value: Dictionary) -> bool:
 	return true
 
 func upgrade_legacy(s):
-	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2]:
+	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3]:
 		return s
 	var migrated = s.duplicate(true)
 	if migrated.version == 1:
@@ -124,8 +124,18 @@ func upgrade_legacy(s):
 	if typeof(migrated.get("people")) == TYPE_ARRAY:
 		for u in migrated.people:
 			if typeof(u) == TYPE_DICTIONARY:
-				u.suit_air = colony.environment.AIR_MAX
-				u.exposure = 0.0
+				if migrated.version <= 2:
+					u.suit_air = colony.environment.AIR_MAX
+					u.exposure = 0.0
+				# Existing routes to an old outside access cell continue into the module.
+				var site = u.get("site", colony.labor.NONE)
+				var destination = u.get("destination", colony.labor.NONE)
+				if typeof(migrated.get("buildings")) == TYPE_DICTIONARY and typeof(site) == TYPE_VECTOR2I and typeof(destination) == TYPE_VECTOR2I and typeof(u.get("path")) == TYPE_ARRAY:
+					if migrated.buildings.get(site, "") in colony.habitat.ROOM_KINDS and absi(site.x - destination.x) + absi(site.y - destination.y) == 1:
+						if u.path.is_empty() or u.path.back() != destination:
+							u.path.append(destination)
+						u.path.append(site)
+						u.destination = site
 	migrated.version = VERSION
 	return migrated
 

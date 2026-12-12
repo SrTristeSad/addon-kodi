@@ -30,7 +30,7 @@ func run():
 	var depleted = Vector2i(4, 1)
 	colony.deposits[depleted].node.queue_free()
 	colony.deposits.erase(depleted)
-	colony.grid.set_point_solid(depleted, false)
+	colony.set_obstacle(depleted, false)
 	colony.place_building(depleted, "home", true)
 	var mother = colony.units[0]
 	var father = colony.units[1]

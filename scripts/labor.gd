@@ -17,13 +17,17 @@ func init_unit(u: Dictionary):
 
 func access(site: Vector2i, start: Vector2i) -> Dictionary:
 	var best = {}
-	if not colony.free_cell(start):
+	if not colony.habitat.walkable(start):
 		return best
-	for off in DIRECTIONS:
-		var dest: Vector2i = site + off
-		if not colony.free_cell(dest):
+	var destinations = [site]
+	if not colony.habitat.is_room(site):
+		destinations.clear()
+		for off in DIRECTIONS:
+			destinations.append(site + off)
+	for dest in destinations:
+		if not colony.habitat.walkable(dest):
 			continue
-		var route = colony.grid.get_id_path(start, dest)
+		var route = colony.habitat.route(start, dest)
 		if not route.is_empty() and (best.is_empty() or route.size() < best.distance):
 			best = {"site": site, "dest": dest, "distance": route.size()}
 	return best
@@ -50,9 +54,9 @@ func best_access(kind: String, u: Dictionary, task: String = "", capacity: int =
 
 func route_to(u: Dictionary, task: String, label: String, dest: Vector2i, site: Vector2i = NONE) -> bool:
 	var start = colony.cell_of(u.node.position)
-	if not colony.free_cell(start) or not colony.free_cell(dest):
+	if not colony.habitat.walkable(start) or not colony.habitat.walkable(dest):
 		return false
-	var route = colony.grid.get_id_path(start, dest)
+	var route = colony.habitat.route(start, dest)
 	if route.is_empty():
 		return false
 	u.path = Array(route)
@@ -160,7 +164,8 @@ func choose(u: Dictionary):
 	if need(u, false):
 		return
 	if u.child:
-		var p = colony.nearest_free(Vector2i(colony.rng.randi_range(-3, 3), colony.rng.randi_range(-3, 3)))
+		var home = best_access("home", u)
+		var p = home.dest if not home.is_empty() else colony.nearest_free(Vector2i(colony.rng.randi_range(-3, 3), colony.rng.randi_range(-3, 3)))
 		route_to(u, "play", "Brincar", p)
 		return
 	var best = {}
@@ -263,7 +268,7 @@ func work(u: Dictionary, efficiency: float):
 		if colony.deposits[ore].amount <= 0.001:
 			colony.deposits[ore].node.queue_free()
 			colony.deposits.erase(ore)
-			colony.grid.set_point_solid(ore, false)
+			colony.set_obstacle(ore, false)
 			colony.message("Uma jazida foi esgotada.")
 	if product == "oxygen":
 		# Oxygen enters the colony life-support network; no crate is required.
@@ -280,7 +285,7 @@ func work(u: Dictionary, efficiency: float):
 
 func on_construction(cell: Vector2i):
 	for u in colony.units:
-		if cell == u.destination or cell in u.path:
+		if not colony.habitat.walkable(cell) and (cell == u.destination or cell in u.path):
 			choose(u)
 
 func staffed_count() -> int:

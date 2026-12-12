@@ -1,11 +1,10 @@
 extends RefCounted
-## Hour-based life support. Access cells of pressurized structures are an
-## abstraction of indoor/airlock space until walkable interiors are implemented.
+## Hour-based life support. Shelter is restricted to the walkable indoor cells.
 const AIR_MAX = 6.0
 const AIR_LOW = 3.0
 const BREATH = 0.23
 const REFILL = 1.6
-const SHELTERS = ["core", "home", "farm", "lab", "workshop"]
+const SHELTERS = ["core", "home", "farm", "lab", "workshop", "corridor"]
 var colony
 
 func attach(owner: Node3D):
@@ -52,14 +51,7 @@ func solar_factor() -> float:
 func is_sheltered(u: Dictionary) -> bool:
 	if u.stage == "Bebê":
 		return true # Care of infants is still abstract.
-	var cell = colony.cell_of(u.node.position)
-	if u.node.position.distance_to(colony.position_of(cell)) > 0.25:
-		return false
-	for off in colony.labor.DIRECTIONS:
-		var p = cell + off
-		if colony.buildings.has(p) and colony.buildings[p].kind in SHELTERS:
-			return true
-	return false
+	return colony.habitat.inside(u.node.position)
 
 func breathable(u: Dictionary) -> bool:
 	return is_sheltered(u) and colony.stocks.oxygen > 0.001

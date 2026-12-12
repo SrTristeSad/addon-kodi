@@ -31,7 +31,7 @@ func run():
 	u.cargo_amount = 3.0
 	check(env.redirect(u) and u.task == "shelter", "Low tank triggers shelter route")
 	colony.walk_units(20.0)
-	check(env.is_sheltered(u), "Reach pressurized access cell")
+	check(env.is_sheltered(u), "Reach pressurized interior")
 	var total = float(u.suit_air + colony.stocks.oxygen)
 	check(is_zero_approx(env.use_air(u)), "Indoor support")
 	check(u.suit_air > 1.8 and is_equal_approx(u.suit_air + colony.stocks.oxygen, total - env.BREATH), "Refill transfers oxygen without duplication")
