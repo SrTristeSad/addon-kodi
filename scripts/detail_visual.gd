@@ -19,6 +19,8 @@ func reset():
 func tool_for(u: Dictionary) -> String:
 	if u.health <= 0 or u.child or (u.get("robot", false) and u.get("battery", 0.0) <= 0):
 		return ""
+	if u.task == "construct":
+		return "wrench"
 	if u.task == "hand_mine":
 		return "pickaxe"
 	if u.task != "work":

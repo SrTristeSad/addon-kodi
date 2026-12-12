@@ -233,6 +233,8 @@ func choose(u: Dictionary):
 		return
 	if emergency_mine(u):
 		return
+	if colony.construction.request(u):
+		return
 	if colony.society.request_leisure(u):
 		return
 	var best = {}
@@ -264,9 +266,9 @@ func tick(u: Dictionary, efficiency: float):
 		choose(u)
 		return
 	# Urgent personal needs interrupt jobs and deliveries without deleting cargo.
-	if u.task in ["work", "deliver", "play", "treat", "study", "leisure", "hand_mine", "board_rover"] and need(u, true):
+	if u.task in ["work", "deliver", "play", "treat", "study", "leisure", "hand_mine", "board_rover", "build_pickup", "build_deliver", "construct"] and need(u, true):
 		return
-	if u.task in ["work", "deliver", "play", "study", "leisure", "hand_mine", "board_rover"] and colony.medicine.request(u):
+	if u.task in ["work", "deliver", "play", "study", "leisure", "hand_mine", "board_rover", "build_pickup", "build_deliver", "construct"] and colony.medicine.request(u):
 		return
 	if u.task in ["sleep", "rest"] and minf(u.food, u.water) < 18 and need(u, true, false):
 		return
@@ -299,6 +301,8 @@ func tick(u: Dictionary, efficiency: float):
 			choose(u)
 		"work":
 			work(u, efficiency)
+		"build_pickup", "build_deliver", "construct":
+			colony.construction.tick(u)
 		"board_rover":
 			colony.ground_transport.board(u)
 		"hand_mine":
@@ -425,6 +429,10 @@ func animation(u: Dictionary) -> String:
 		return "idle"
 	if u.task in ["sleep", "rest", "treat", "study", "leisure"]:
 		return "sit"
+	if u.task == "construct":
+		return "interact-right"
+	if u.task in ["build_pickup", "build_deliver"]:
+		return "pick-up"
 	if u.task == "hand_mine":
 		return "attack-melee-right"
 	if u.task in ["eat", "drink", "deliver"]:

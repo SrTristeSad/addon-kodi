@@ -234,3 +234,7 @@ Salvamento versão 17: armazena as células niveladas e pavimentadas, reconstrui
 - Salvamento 18 registra as garagens, as vagas de estacionamento e as reservas de condutor. Salvamentos anteriores começam sem frota.
 - Limitações: rover de mineração de uma célula, sem física, combustível, manutenção, assentos animados ou limite físico de carga. A entrega no centro de comando é feita pelo acesso externo. O estacionamento usa a célula mais próxima ao interromper uma viagem.
 - Teste: `ground_transport_smoke.gd` (embarque, reserva, rota, conservação de carga e restauração).
+
+## 0.25 - Obras progressivas
+
+Na interface, selecionar uma construção e clicar no mapa cria uma obra, não um edifício instantâneo. O metal e os componentes são reservados na encomenda. Um adulto busca materiais no centro de comando e leva lotes de até 12 unidades (metal e componentes combinados) até o local. Após a entrega, monta a estrutura durante 2 a 6 horas simuladas, conforme seu custo. Há um construtor ativo por vez; necessidades, tratamento e abrigo podem interromper o trabalho. O edifício não produz nem abriga até a conclusão. Clique na obra na aba Seleção para ver o progresso ou cancelá-la com reembolso integral. O estado da obra e a tarefa são salvos (schema 19, migração do 18). A API de construção imediata continua para inicialização, restauração e testes anteriores. Terraplanagem e pavimentação permanecem instantâneas. O transporte dos lotes é representado pela rota e animação do trabalhador; não há estoque de carga separado nem equipe múltipla nesta versão.

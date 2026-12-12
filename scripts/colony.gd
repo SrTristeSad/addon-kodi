@@ -19,6 +19,7 @@ const VisualActivity = preload("res://scripts/visual_activity.gd")
 const DetailVisual = preload("res://scripts/detail_visual.gd")
 const PlanetTerrain = preload("res://scripts/planet_terrain.gd")
 const GroundTransport = preload("res://scripts/ground_transport.gd")
+const Construction = preload("res://scripts/construction.gd")
 const Landworks = preload("res://scripts/landworks.gd")
 const CELL = 4.0
 const RADIUS = 12
@@ -51,6 +52,8 @@ const BUILD = {
 }
 var planet_terrain = PlanetTerrain.new()
 var landworks = Landworks.new()
+var construction = Construction.new()
+var cancel_order_button: Button
 var ground_transport = GroundTransport.new()
 var land_buttons = {}
 var relief_enabled = true # Legacy saves retain their original flat playable terrain.
@@ -130,6 +133,7 @@ const BUILD_GROUPS = {
 }
 
 func _ready():
+	construction.attach(self)
 	landworks.attach(self)
 	ground_transport.attach(self)
 	habitat.attach(self)
@@ -185,6 +189,7 @@ func _ready():
 	refresh_ui()
 
 func reset_grid():
+	construction.reset()
 	landworks.reset()
 	grid = AStarGrid2D.new()
 	grid.region = Rect2i(-RADIUS, -RADIUS, RADIUS * 2 + 1, RADIUS * 2 + 1)
@@ -804,6 +809,11 @@ func setup_ui():
 		refresh_ui())
 	robot_rescue_button.visible = false
 	details.add_child(robot_rescue_button)
+	cancel_order_button = Button.new()
+	cancel_order_button.text = "Cancelar obra / recuperar materiais"
+	cancel_order_button.pressed.connect(func(): construction.cancel(selected_site))
+	cancel_order_button.hide()
+	details.add_child(cancel_order_button)
 	var management = sidebar_page("Gestão")
 	family_button = Button.new()
 	family_button.text = "Registro genealógico"
@@ -1064,13 +1074,17 @@ func refresh_ui():
 	status_label.text += "\n" + defense.status()
 	status_label.text += "\n" + trade.status()
 	status_label.text += "\n" + exploration.status()
+	status_label.text += "\nObras pendentes: %d" % construction.orders.size()
 	status_label.text += "\nRovers terrestres: %d" % ground_transport.vehicles.size()
 	status_label.text += "\nCaminhos: %d | Terreno nivelado: %d" % [landworks.roads.size(), landworks.graded.size()]
 	status_label.text += "\nMoradores regionais: %d" % settlements.residents.size()
 	status_label.text += "\n" + environment.describe()
 	if stocks.metal < BUILD["mine"][1]:
 		status_label.text += "\n\nMetal baixo: mineração manual de emergência disponível."
+	cancel_order_button.visible = construction.orders.has(selected_site)
 	inspect_label.text = "\nSelecione um colono, construção ou animal."
+	if construction.orders.has(selected_site):
+		inspect_label.text = construction.describe(selected_site)
 	job_picker.disabled = true
 	feed_button.visible = false
 	collect_button.visible = false
@@ -1203,7 +1217,10 @@ func _unhandled_input(event):
 			MOUSE_BUTTON_LEFT:
 				var p = mouse_ground()
 				if build_mode != "":
-					place_building(cell_of(p), build_mode)
+					if Landworks.TOOLS.has(build_mode):
+						place_building(cell_of(p), build_mode)
+					else:
+						construction.enqueue(cell_of(p), build_mode)
 				else:
 					var best = 2.0
 					selected = -1
@@ -1222,7 +1239,7 @@ func _unhandled_input(event):
 							selected_animal = a.id
 							best = d
 					if selected == -1 and selected_animal == -1:
-						if buildings.has(cell_of(p)) or deposits.has(cell_of(p)):
+						if buildings.has(cell_of(p)) or deposits.has(cell_of(p)) or construction.orders.has(cell_of(p)):
 							selected_site = cell_of(p)
 						elif ecology.plants.has(cell_of(p)):
 							selected_plant = cell_of(p)
