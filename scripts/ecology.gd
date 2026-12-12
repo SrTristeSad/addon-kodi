@@ -307,7 +307,7 @@ func collect(a: Dictionary) -> bool:
 	colony.message("%d ovos recolhidos para o estoque." % amount)
 	return true
 
-func tick():
+func tick(human_encounters: bool = false):
 	for p in plants:
 		var patch = plants[p]
 		patch.biomass = minf(PLANT_MAX, patch.biomass + 0.55)
@@ -315,7 +315,8 @@ func tick():
 	# Predators decide first. Removal is safe because iteration uses a snapshot.
 	for a in animals.duplicate():
 		if a.species == "predator":
-			hunt(a)
+			if not human_encounters or not colony.defense.hunt_human(a):
+				hunt(a)
 	for a in animals.duplicate():
 		var spec = SPECIES[a.species]
 		grow(a)

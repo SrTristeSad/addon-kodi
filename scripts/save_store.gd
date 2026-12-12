@@ -2,7 +2,7 @@ extends RefCounted
 ## Local, versioned saves. Variant serialization preserves integer IDs and vectors.
 ## Only plain data is serialized; scene nodes and object deserialization are excluded.
 const MAGIC = 0x47435331
-const VERSION = 8
+const VERSION = 9
 const MAX_BYTES = 32 * 1024 * 1024
 const NUMBER = -1
 const PATHS = {"manual": "user://genesis_manual.gcs", "auto": "user://genesis_auto.gcs"}
@@ -15,7 +15,7 @@ const HUMAN_FIELDS = {"id": TYPE_INT, "name": TYPE_STRING, "female": TYPE_BOOL, 
 	"father_id": TYPE_INT, "recovery_until": TYPE_INT, "affinity": TYPE_DICTIONARY, "stage": TYPE_STRING,
 	"children": TYPE_ARRAY, "couples": TYPE_ARRAY, "generation": TYPE_INT, "position": TYPE_VECTOR3, "yaw": NUMBER,
 	"suit_air": NUMBER, "exposure": NUMBER, "illness": NUMBER, "injury": NUMBER, "prenatal_for": TYPE_INT, "care_retry": TYPE_INT,
-	"mood": NUMBER, "education": NUMBER, "temperament": TYPE_STRING, "aptitude": TYPE_STRING, "skills": TYPE_DICTIONARY, "social": TYPE_DICTIONARY}
+	"mood": NUMBER, "education": NUMBER, "temperament": TYPE_STRING, "aptitude": TYPE_STRING, "skills": TYPE_DICTIONARY, "social": TYPE_DICTIONARY, "guard_gear": TYPE_BOOL, "guard_xp": NUMBER}
 const ROBOT_FIELDS = {"id": TYPE_INT, "name": TYPE_STRING, "robot": TYPE_BOOL, "battery": NUMBER, "health": NUMBER,
 	"child": TYPE_BOOL, "job": TYPE_STRING, "task": TYPE_STRING, "site": TYPE_VECTOR2I, "destination": TYPE_VECTOR2I,
 	"path": TYPE_ARRAY, "target": TYPE_STRING, "work_hours": TYPE_INT, "cargo_kind": TYPE_STRING, "cargo_amount": NUMBER,
@@ -125,7 +125,7 @@ func nonnegative(value: Dictionary) -> bool:
 	return true
 
 func upgrade_legacy(s):
-	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4, 5, 6, 7]:
+	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4, 5, 6, 7, 8]:
 		return s
 	var migrated = s.duplicate(true)
 	if migrated.version == 1:
@@ -149,7 +149,9 @@ func upgrade_legacy(s):
 	if typeof(migrated.get("people")) == TYPE_ARRAY:
 		for u in migrated.people:
 			if typeof(u) == TYPE_DICTIONARY:
-				colony.society.init_unit(u)
+				if migrated.version <= 7:
+					colony.society.init_unit(u)
+				colony.defense.init_unit(u)
 	if migrated.version <= 3 and typeof(migrated.get("people")) == TYPE_ARRAY:
 		for u in migrated.people:
 			if typeof(u) == TYPE_DICTIONARY:
@@ -242,8 +244,10 @@ func validate(s) -> String:
 		live[u.id] = true
 		if u.variant not in ["a", "b", "c"] or not genes_valid(u.genes) or not position(u.position) or u.born > s.hour or u.generation < 0:
 			return "Aparência ou posição de colono inválida."
-		if u.task not in ["idle", "work", "deliver", "eat", "drink", "sleep", "rest", "play", "shelter", "treat", "study", "leisure"] or u.preference not in colony.PREFERENCES or u.stage not in ["Bebê", "Criança", "Adolescente", "Adulto", "Idoso"]:
+		if u.task not in ["idle", "work", "deliver", "eat", "drink", "sleep", "rest", "play", "shelter", "treat", "study", "leisure", "evacuate"] or u.preference not in colony.PREFERENCES or u.stage not in ["Bebê", "Criança", "Adolescente", "Adulto", "Idoso"]:
 			return "Tarefa ou profissão inválida."
+		if not colony.defense.valid_unit(u) or (u.task == "evacuate" and s.buildings.get(u.site, "") not in colony.environment.SHELTERS):
+			return "Estado de defesa inválido."
 		if not colony.society.valid_unit(u, records) or (u.task == "study" and (not u.child or s.buildings.get(u.site, "") != "school")) or (u.task == "leisure" and s.buildings.get(u.site, "") != "core"):
 			return "Estado social ou escolar inválido."
 		if u.suit_air < 0 or u.suit_air > colony.environment.AIR_MAX or u.exposure < 0 or u.exposure > 100:

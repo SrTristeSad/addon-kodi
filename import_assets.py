@@ -7,7 +7,7 @@ import sys
 ROOT = Path(__file__).resolve().parent
 PACKS = {
     'human': ['character-female-a.glb','character-female-b.glb','character-female-c.glb','character-male-a.glb','character-male-b.glb','character-male-c.glb','character-robot.glb'],
-    'space': ['hangar_roundA.glb','hangar_roundGlass.glb','machine_generator.glb','machine_barrelLarge.glb','machine_wireless.glb','rock_crystals.glb','rock_largeA.glb','craft_cargoA.glb','rover.glb','corridor_cross.glb','platform_large.glb'],
+    'space': ['hangar_roundA.glb','hangar_roundGlass.glb','machine_generator.glb','machine_barrelLarge.glb','machine_wireless.glb','rock_crystals.glb','rock_largeA.glb','craft_cargoA.glb','rover.glb','corridor_cross.glb','platform_large.glb','turret_single.glb'],
     'alien': ['House_Single.gltf','SolarPanel_Ground.gltf','GeodesicDome.gltf','Rock_1.gltf','Rock_3.gltf','Tree_Spiral_1.gltf','Enemy_ExtraSmall.gltf','Enemy_Large.gltf','Plant_1.gltf','Plant_2.gltf','Pickup_Crate.gltf','Rover_1.gltf'],
 }
 def kind(name):

@@ -2,7 +2,7 @@ extends RefCounted
 ## Research is earned only by a colonist working at a lab. Components must be
 ## manufactured from metal and delivered to command before they can be spent.
 const TECHS = {
-	"fabrication": {"name": "Engenharia industrial", "cost": 12.0, "requires": "", "effect": "Desbloqueia oficina, componentes e estação robótica."},
+	"fabrication": {"name": "Engenharia industrial", "cost": 12.0, "requires": "", "effect": "Desbloqueia oficina, componentes, estação robótica e defesa."},
 	"life_support": {"name": "Suporte vital eficiente", "cost": 20.0, "requires": "fabrication", "effect": "+25% de produção de oxigênio."},
 	"solar_energy": {"name": "Energia solar avançada", "cost": 30.0, "requires": "fabrication", "effect": "Desbloqueia o painel solar avançado."},
 }
@@ -34,18 +34,20 @@ func requirements_met(id: String, data: Dictionary = {}) -> bool:
 
 func unlocked(kind: String, data: Dictionary = {}) -> bool:
 	match kind:
-		"workshop", "robot_dock":
+		"workshop", "robot_dock", "guard_post", "turret":
 			return completed("fabrication", data)
 		"solar_array":
 			return completed("solar_energy", data)
 	return true
 
 func can_build(kind: String) -> bool:
-	return unlocked(kind) and (kind != "solar_array" or colony.stocks.components >= SOLAR_COMPONENTS)
+	return unlocked(kind) and (kind != "solar_array" or colony.stocks.components >= SOLAR_COMPONENTS) and (kind != "turret" or colony.stocks.components >= colony.defense.TURRET_COMPONENTS)
 
 func spend_build(kind: String):
 	if kind == "solar_array":
 		colony.stocks.components -= SOLAR_COMPONENTS
+	if kind == "turret":
+		colony.stocks.components -= colony.defense.TURRET_COMPONENTS
 
 func research_available() -> bool:
 	return not state.active.is_empty() and requirements_met(state.active) and not completed(state.active)

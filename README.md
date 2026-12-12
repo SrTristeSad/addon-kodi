@@ -1,4 +1,4 @@
-# Genesis Colony — protótipo 0.12
+# Genesis Colony — protótipo 0.13
 
 Nome provisório. Jogo offline de gerenciamento de uma colônia espacial em 3D. Projeto Godot 4.3+ (GDScript, renderizador Compatibility), pensado para PC. Não requer servidor ou dependências de terceiros.
 
@@ -16,7 +16,7 @@ Se clonou a branch, coloque os três ZIPs originais em uma pasta: `kenney_mini-c
 python import_assets.py caminho/para/os/zips
 ```
 
-O script extrai somente os 30 modelos usados/reservados pelo protótipo, textura e licenças. Os assets ficam em `assets/`, ignorado pelo Git. Sem eles, o projeto tenta usar formas geométricas provisórias; recomenda-se o pacote completo para testar a arte.
+O script extrai somente os 31 modelos usados/reservados pelo protótipo, textura e licenças. Os assets ficam em `assets/`, ignorado pelo Git. Sem eles, o projeto tenta usar formas geométricas provisórias; recomenda-se o pacote completo para testar a arte.
 
 ## Controles
 
@@ -135,3 +135,10 @@ O hospital reutiliza o modelo de estufa, com interior provisório. Doenças não
 - A escola custa 18 metais, consome 2 unidades de energia e aceita quatro alunos de 6 a 17 anos. Aulas entre 07:00 e 18:00 exigem um professor adulto e alunos presentes; a prioridade Educação pode ser escolhida pelo jogador. Estudo aumenta a educação e treina a aptidão da criança; não conta como trabalho produtivo infantil.
 - O formato de partida passa para 8. A migração dos formatos anteriores inicializa os atributos sociais sem alterar créditos, mercado ou condições médicas já existentes na versão 7.
 - Os dez testes da versão 0.11 passaram no GitHub Actions (run 48985088938). O novo `tests/society_smoke.gd` cobre experiência, amizade/rivalidade, capacidade escolar, ensino presencial, lazer e migração de salvamentos. A execução da versão 0.12 e a aparência dos modelos continuam pendentes. Valores provisórios para balanceamento; a escola reutiliza o hangar e mobiliário geométrico. Conflitos são sociais e não incluem agressão física.
+
+## 0.13 — Segurança e defesa
+
+- Predadores famintos (fome abaixo de 35% e sem herbívoros visíveis) podem perseguir colonos expostos e causar ferimentos. A defesa ocorre em passos horários; interiores protegem civis. Evacuação para o módulo acessível mais próximo preserva a carga.
+- Engenharia industrial desbloqueia posto de guarda (16 metal; 1 energia) e torre (24 metal + 3 componentes; 2 energia). Selecione prioridade Defesa em um adulto. O guarda recebe equipamento ao trabalhar (3 metal + 1 componente), treina até 60 XP, e cada disparo abstrato consome 1 metal. A torre usa o modelo CC0 turret_single da Kenney e atua com eficiência energética de pelo menos 50%. Nenhuma unidade ataca herbívoros.
+- O equipamento não tem ainda animação própria; alcance e consumo são abstrações de jogo, sem simulação de projéteis, obstáculos balísticos ou patrulhas. Não há equipamento para crianças ou robôs.
+- Salvamento v9 preserva equipamentos e treino, migrando v8 sem reiniciar humor, amizades ou habilidades. A suíte agora inclui defense_smoke; a versão 0.12 teve sucesso no GitHub Actions (run 48987507312).
