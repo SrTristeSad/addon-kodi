@@ -2,7 +2,7 @@ extends RefCounted
 ## Local, versioned saves. Variant serialization preserves integer IDs and vectors.
 ## Only plain data is serialized; scene nodes and object deserialization are excluded.
 const MAGIC = 0x47435331
-const VERSION = 7
+const VERSION = 8
 const MAX_BYTES = 32 * 1024 * 1024
 const NUMBER = -1
 const PATHS = {"manual": "user://genesis_manual.gcs", "auto": "user://genesis_auto.gcs"}
@@ -14,7 +14,8 @@ const HUMAN_FIELDS = {"id": TYPE_INT, "name": TYPE_STRING, "female": TYPE_BOOL, 
 	"preference": TYPE_STRING, "genes": TYPE_DICTIONARY, "life_years": NUMBER, "gestation": TYPE_INT,
 	"father_id": TYPE_INT, "recovery_until": TYPE_INT, "affinity": TYPE_DICTIONARY, "stage": TYPE_STRING,
 	"children": TYPE_ARRAY, "couples": TYPE_ARRAY, "generation": TYPE_INT, "position": TYPE_VECTOR3, "yaw": NUMBER,
-	"suit_air": NUMBER, "exposure": NUMBER, "illness": NUMBER, "injury": NUMBER, "prenatal_for": TYPE_INT, "care_retry": TYPE_INT}
+	"suit_air": NUMBER, "exposure": NUMBER, "illness": NUMBER, "injury": NUMBER, "prenatal_for": TYPE_INT, "care_retry": TYPE_INT,
+	"mood": NUMBER, "education": NUMBER, "temperament": TYPE_STRING, "aptitude": TYPE_STRING, "skills": TYPE_DICTIONARY, "social": TYPE_DICTIONARY}
 const ROBOT_FIELDS = {"id": TYPE_INT, "name": TYPE_STRING, "robot": TYPE_BOOL, "battery": NUMBER, "health": NUMBER,
 	"child": TYPE_BOOL, "job": TYPE_STRING, "task": TYPE_STRING, "site": TYPE_VECTOR2I, "destination": TYPE_VECTOR2I,
 	"path": TYPE_ARRAY, "target": TYPE_STRING, "work_hours": TYPE_INT, "cargo_kind": TYPE_STRING, "cargo_amount": NUMBER,
@@ -124,7 +125,7 @@ func nonnegative(value: Dictionary) -> bool:
 	return true
 
 func upgrade_legacy(s):
-	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4, 5, 6]:
+	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4, 5, 6, 7]:
 		return s
 	var migrated = s.duplicate(true)
 	if migrated.version == 1:
@@ -142,8 +143,13 @@ func upgrade_legacy(s):
 			for u in migrated.people:
 				if typeof(u) == TYPE_DICTIONARY:
 					colony.medicine.init_unit(u)
-	var legacy_hour = migrated.get("hour", 0)
-	migrated.trade = colony.trade.fresh_state(maxi(0, legacy_hour) if typeof(legacy_hour) == TYPE_INT else 0)
+	if migrated.version <= 6:
+		var legacy_hour = migrated.get("hour", 0)
+		migrated.trade = colony.trade.fresh_state(maxi(0, legacy_hour) if typeof(legacy_hour) == TYPE_INT else 0)
+	if typeof(migrated.get("people")) == TYPE_ARRAY:
+		for u in migrated.people:
+			if typeof(u) == TYPE_DICTIONARY:
+				colony.society.init_unit(u)
 	if migrated.version <= 3 and typeof(migrated.get("people")) == TYPE_ARRAY:
 		for u in migrated.people:
 			if typeof(u) == TYPE_DICTIONARY:
@@ -236,8 +242,10 @@ func validate(s) -> String:
 		live[u.id] = true
 		if u.variant not in ["a", "b", "c"] or not genes_valid(u.genes) or not position(u.position) or u.born > s.hour or u.generation < 0:
 			return "Aparência ou posição de colono inválida."
-		if u.task not in ["idle", "work", "deliver", "eat", "drink", "sleep", "rest", "play", "shelter", "treat"] or u.preference not in colony.PREFERENCES or u.stage not in ["Bebê", "Criança", "Adolescente", "Adulto", "Idoso"]:
+		if u.task not in ["idle", "work", "deliver", "eat", "drink", "sleep", "rest", "play", "shelter", "treat", "study", "leisure"] or u.preference not in colony.PREFERENCES or u.stage not in ["Bebê", "Criança", "Adolescente", "Adulto", "Idoso"]:
 			return "Tarefa ou profissão inválida."
+		if not colony.society.valid_unit(u, records) or (u.task == "study" and (not u.child or s.buildings.get(u.site, "") != "school")) or (u.task == "leisure" and s.buildings.get(u.site, "") != "core"):
+			return "Estado social ou escolar inválido."
 		if u.suit_air < 0 or u.suit_air > colony.environment.AIR_MAX or u.exposure < 0 or u.exposure > 100:
 			return "Reserva de oxigênio ou exposição inválida."
 		for value in [u.food, u.water, u.rest, u.health, u.illness, u.injury]:
@@ -493,6 +501,7 @@ func restore(state: Dictionary) -> Dictionary:
 	colony.family_window.hide()
 	colony.technology.close_window()
 	colony.trade.window.hide()
+	colony.society.window.hide()
 	var popup = colony.game_menu.get_popup()
 	popup.set_item_checked(popup.get_item_index(5), colony.autosave_enabled)
 	colony.log_label.text = "REGISTRO\n" + "\n\n".join(PackedStringArray(colony.events))

@@ -3,7 +3,7 @@ extends RefCounted
 ## cannot leave stale locks. Cargo is credited only at the command center.
 const NONE = Vector2i(999, 999)
 const DIRECTIONS = [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]
-const JOBS = {"farm": ["food", 4.0], "water": ["water", 5.0], "oxygen": ["oxygen", 4.5], "mine": ["metal", 3.0], "lab": ["science", 2.0], "workshop": ["components", 1.5], "clinic": ["medicine", 1.0]}
+const JOBS = {"farm": ["food", 4.0], "water": ["water", 5.0], "oxygen": ["oxygen", 4.5], "mine": ["metal", 3.0], "lab": ["science", 2.0], "workshop": ["components", 1.5], "clinic": ["medicine", 1.0], "school": ["education", 1.0]}
 const NAMES = {"food": "comida", "water": "água", "oxygen": "O2", "metal": "metal", "components": "componentes"}
 var colony
 var delivered = {"food": 0.0, "water": 0.0, "metal": 0.0, "components": 0.0}
@@ -124,14 +124,17 @@ func deliver(u: Dictionary) -> bool:
 	return route_to(u, "deliver", "Transportar " + NAMES[u.cargo_kind], target.dest, target.site)
 
 func job_score(kind: String, u: Dictionary, distance: int) -> float:
+	# A teaching job is scored per school by choose(), using its reserved seats.
+	if kind == "school":
+		return -INF
 	if kind == "clinic":
-		return colony.medicine.score(u, distance)
+		return colony.medicine.score(u, distance) + colony.society.job_bonus(u, kind)
 	if kind in ["lab", "workshop"]:
 		if kind == "lab" and not colony.technology.research_available():
 			return -INF
 		if kind == "workshop" and not colony.technology.fabrication_available():
 			return -INF
-		return 34.0 + (25.0 if u.preference == kind else 0.0) - distance * 1.4
+		return 34.0 + (25.0 if u.preference == kind else 0.0) - distance * 1.4 + colony.society.job_bonus(u, kind)
 	var stock: String = JOBS[kind][0]
 	var value = float(colony.stocks[stock])
 	var population = maxf(1.0, colony.units.size())
@@ -153,7 +156,7 @@ func job_score(kind: String, u: Dictionary, distance: int) -> float:
 	for other in colony.units + colony.robots.actors:
 		if other.id != u.id and other.cargo_kind == stock:
 			score -= other.cargo_amount * 1.5
-	return score - distance * 1.4
+	return score - distance * 1.4 + colony.society.job_bonus(u, kind)
 
 func choose(u: Dictionary):
 	if u.get("robot", false):
@@ -173,9 +176,13 @@ func choose(u: Dictionary):
 	if need(u, false):
 		return
 	if u.child:
+		if colony.society.request_study(u):
+			return
 		var home = best_access("home", u)
 		var p = home.dest if not home.is_empty() else colony.nearest_free(Vector2i(colony.rng.randi_range(-3, 3), colony.rng.randi_range(-3, 3)))
 		route_to(u, "play", "Brincar", p)
+		return
+	if colony.society.request_leisure(u):
 		return
 	var best = {}
 	var score = -INF
@@ -189,7 +196,7 @@ func choose(u: Dictionary):
 		var candidate = access(p, start)
 		if candidate.is_empty():
 			continue
-		var s = job_score(kind, u, candidate.distance)
+		var s = colony.society.teacher_score(u, p, candidate.distance) if kind == "school" else job_score(kind, u, candidate.distance)
 		if s > score:
 			score = s
 			best = candidate
@@ -202,9 +209,9 @@ func tick(u: Dictionary, efficiency: float):
 		choose(u)
 		return
 	# Urgent personal needs interrupt jobs and deliveries without deleting cargo.
-	if u.task in ["work", "deliver", "play", "treat"] and need(u, true):
+	if u.task in ["work", "deliver", "play", "treat", "study", "leisure"] and need(u, true):
 		return
-	if u.task in ["work", "deliver", "play"] and colony.medicine.request(u):
+	if u.task in ["work", "deliver", "play", "study", "leisure"] and colony.medicine.request(u):
 		return
 	if u.task in ["sleep", "rest"] and minf(u.food, u.water) < 18 and need(u, true, false):
 		return
@@ -239,6 +246,14 @@ func tick(u: Dictionary, efficiency: float):
 			work(u, efficiency)
 		"play":
 			choose(u)
+		"study":
+			if not colony.society.school_open() or not colony.society.school_age(u) or u.education >= 100.0:
+				choose(u)
+		"leisure":
+			u.mood = minf(100.0, u.mood + 5.0)
+			u.work_hours += 1
+			if u.work_hours >= 2 or u.mood >= 45.0:
+				choose(u)
 		"treat":
 			colony.medicine.wait_for_care(u)
 
@@ -250,19 +265,30 @@ func work(u: Dictionary, efficiency: float):
 	if not JOBS.has(kind) or reserved(u.site, "work", u.id) > 0:
 		choose(u)
 		return
+	if kind == "school":
+		colony.society.teacher_work(u, efficiency)
+		u.work_hours += 1
+		if u.work_hours >= 4 or colony.society.teacher_score(u, u.site, 0) == -INF:
+			choose(u)
+		return
 	if kind == "clinic":
+		var before = colony.stocks.medicine
 		colony.medicine.work(u, efficiency)
+		if not is_equal_approx(before, colony.stocks.medicine):
+			colony.society.learn(u, kind, efficiency)
 		u.work_hours += 1
 		if u.work_hours >= 4 or colony.medicine.score(u, 0) == -INF:
 			choose(u)
 		return
 	var product: String = JOBS[kind][0]
-	var output = float(JOBS[kind][1]) * clampf(efficiency, 0, 1)
+	var output = float(JOBS[kind][1]) * clampf(efficiency, 0, 1) * colony.society.output_factor(u, kind)
 	if kind == "lab":
 		if not colony.technology.research_available():
 			choose(u)
 			return
 		colony.technology.research(output)
+		if output > 0.001:
+			colony.society.learn(u, kind, efficiency)
 		u.work_hours += 1
 		if u.work_hours >= 4 or not colony.technology.research_available():
 			choose(u)
@@ -294,9 +320,13 @@ func work(u: Dictionary, efficiency: float):
 		var added = minf(output, maxf(0, 200.0 - colony.stocks.oxygen))
 		colony.stocks.oxygen += added
 		oxygen_generated += added
+		if added > 0.001:
+			colony.society.learn(u, kind, efficiency)
 	else:
 		u.cargo_kind = product
 		u.cargo_amount += output
+		if output > 0.001:
+			colony.society.learn(u, kind, efficiency)
 		sync_cargo(u)
 	u.work_hours += 1
 	if u.work_hours >= (4 if product == "oxygen" else 2):
@@ -317,7 +347,7 @@ func staffed_count() -> int:
 func animation(u: Dictionary) -> String:
 	if not u.path.is_empty():
 		return "walk"
-	if u.task in ["sleep", "rest", "treat"] and arrived(u):
+	if u.task in ["sleep", "rest", "treat", "study", "leisure"] and arrived(u):
 		return "sit"
 	if u.task == "work" and arrived(u):
 		return "interact-right"

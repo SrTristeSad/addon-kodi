@@ -1,4 +1,4 @@
-# Genesis Colony — protótipo 0.11
+# Genesis Colony — protótipo 0.12
 
 Nome provisório. Jogo offline de gerenciamento de uma colônia espacial em 3D. Projeto Godot 4.3+ (GDScript, renderizador Compatibility), pensado para PC. Não requer servidor ou dependências de terceiros.
 
@@ -125,3 +125,13 @@ O hospital reutiliza o modelo de estufa, com interior provisório. Doenças não
 - Recrute adultos por 35 créditos cada, se houver vaga (incluindo gestações) e reservas de 30 unidades de comida, água e oxigênio. Novos colonos são integrados à genealogia como fundadores, não como nascimentos.
 - Salvamento v7 guarda créditos, cotações, estoque mercante, passageiros, horários e plataforma; a migração de v6 preserva as condições médicas e inicializa apenas o comércio.
 - Os nove testes da versão 0.10 passaram no GitHub Actions (run 48983731487). O novo teste `trade_smoke.gd` verifica os limites da negociação, recrutamento, recuperação de partidas e partida da nave. A nave aparece/desaparece sem animação de pouso; transferência de recursos é instantânea, e os valores são provisórios.
+
+
+## 0.12 — Sociedade, profissões e educação
+
+- O novo painel **Sociedade e habilidades** mostra temperamento, humor, aptidão, educação, níveis de experiência e vínculos de amizade/rivalidade. Esses vínculos não substituem a afinidade amorosa do sistema de população.
+- O humor reage à saúde, às necessidades, ao convívio próximo e à exposição ambiental. Colonos muito desanimados podem procurar lazer no comando se os estoques vitais estiverem seguros; essa mecânica não representa diagnóstico médico.
+- O trabalho efetivo concede experiência em oito áreas (agricultura, água, oxigênio, mineração, pesquisa, indústria, medicina e educação). Cada 12 XP libera um nível, até nível 5. Produção de recursos/pesquisa pode receber +5% por nível, e aptidões aceleram o ganho de XP em 25%. Robôs mantêm o comportamento anterior.
+- A escola custa 18 metais, consome 2 unidades de energia e aceita quatro alunos de 6 a 17 anos. Aulas entre 07:00 e 18:00 exigem um professor adulto e alunos presentes; a prioridade Educação pode ser escolhida pelo jogador. Estudo aumenta a educação e treina a aptidão da criança; não conta como trabalho produtivo infantil.
+- O formato de partida passa para 8. A migração dos formatos anteriores inicializa os atributos sociais sem alterar créditos, mercado ou condições médicas já existentes na versão 7.
+- Os dez testes da versão 0.11 passaram no GitHub Actions (run 48985088938). O novo `tests/society_smoke.gd` cobre experiência, amizade/rivalidade, capacidade escolar, ensino presencial, lazer e migração de salvamentos. A execução da versão 0.12 e a aparência dos modelos continuam pendentes. Valores provisórios para balanceamento; a escola reutiliza o hangar e mobiliário geométrico. Conflitos são sociais e não incluem agressão física.
