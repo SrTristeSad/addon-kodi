@@ -121,28 +121,29 @@ func describe() -> String:
 	var names = {"clear": "Estável", "warning": "Alerta de tempestade", "storm": "Tempestade"}
 	return "%s | %d°C" % [names[weather()], temperature()]
 
-func sync_visual(u: Dictionary):
-	if DisplayServer.get_name() == "headless":
+func sync_visual(u: Dictionary, force: bool = false, regional: bool = false):
+	if not force and DisplayServer.get_name() == "headless":
 		return
 	var holder = u.node as Node3D
+	var casual = holder.get_node_or_null("BodyVisual") as Node3D
+	if casual == null:
+		return
+	var needs_suit = (regional or not breathable(u)) and u.stage != "Bebê"
 	var gear = holder.get_node_or_null("EVA") as Node3D
-	if gear == null:
-		gear = Node3D.new()
+	if needs_suit and gear == null:
+		var version = "A" if posmod(u.id, 2) == 0 else "B"
+		var path = "human/eva-" + version + ".glb"
+		gear = colony.make_model(path, 1.65, Color("d8e1e8"), true)
 		gear.name = "EVA"
-		holder.add_child(gear)
-		# Temporary accessories on the normalized character holder, not a new rig.
-		var helmet = MeshInstance3D.new()
-		var sphere = SphereMesh.new()
-		sphere.radius = 0.37
-		sphere.height = 0.74
-		helmet.mesh = sphere
-		var glass = StandardMaterial3D.new()
-		glass.albedo_color = Color(0.48, 0.78, 0.91, 0.27)
-		glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		glass.roughness = 0.22
-		helmet.material_override = glass
-		gear.add_child(helmet)
-		helmet.position.y = 1.38
-		var pack = colony.primitive(Vector3(0.38, 0.52, 0.22), Color("d2d9df"), gear)
-		pack.position = Vector3(0, 0.83, -0.28)
-	gear.visible = not breathable(u) and u.stage != "Bebê"
+		gear.reparent(holder, false)
+		gear.transform = Transform3D.IDENTITY
+		# Geometry fallback still has a recognizable helmet and life-support pack.
+		if not ResourceLoader.exists("res://assets/" + path):
+			var helmet = colony.primitive(Vector3(0.65, 0.52, 0.60), Color("254655"), gear)
+			helmet.position.y = 1.5
+			var pack = colony.primitive(Vector3(0.48, 0.65, 0.26), Color("c6cbd2"), gear)
+			pack.position = Vector3(0, 0.87, -0.38)
+		colony.play_anim(holder, colony.labor.animation(u))
+	casual.visible = not needs_suit
+	if is_instance_valid(gear):
+		gear.visible = needs_suit

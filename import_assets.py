@@ -6,9 +6,9 @@ from zipfile import ZipFile
 import sys
 ROOT = Path(__file__).resolve().parent
 PACKS = {
-    'human': ['character-female-a.glb','character-female-b.glb','character-female-c.glb','character-male-a.glb','character-male-b.glb','character-male-c.glb','character-robot.glb'],
-    'space': ['hangar_roundA.glb','hangar_roundGlass.glb','machine_generator.glb','machine_barrelLarge.glb','machine_wireless.glb','rock_crystals.glb','rock_largeA.glb','craft_cargoA.glb','rover.glb','corridor_cross.glb','platform_large.glb','turret_single.glb'],
-    'alien': ['House_Single.gltf','SolarPanel_Ground.gltf','GeodesicDome.gltf','Rock_1.gltf','Rock_3.gltf','Tree_Spiral_1.gltf','Enemy_ExtraSmall.gltf','Enemy_Large.gltf','Plant_1.gltf','Plant_2.gltf','Pickup_Crate.gltf','Rover_1.gltf'],
+    'human': ['character-female-a.glb','character-female-b.glb','character-female-c.glb','character-male-a.glb','character-male-b.glb','character-male-c.glb','character-robot.glb','character-female-d.glb','character-female-e.glb','character-female-f.glb','character-male-d.glb','character-male-e.glb','character-male-f.glb','character-male-g.glb'],
+    'space': ['hangar_roundA.glb','hangar_roundGlass.glb','machine_generator.glb','machine_barrelLarge.glb','machine_wireless.glb','rock_crystals.glb','rock_largeA.glb','craft_cargoA.glb','rover.glb','corridor_cross.glb','platform_large.glb','turret_single.glb','astronautA.glb','astronautB.glb','hangar_largeA.glb','hangar_smallA.glb','hangar_smallB.glb','hangar_roundB.glb','machine_generatorLarge.glb','machine_wirelessCable.glb','satelliteDish_large.glb','crater.glb','craterLarge.glb','rock_crystalsLargeA.glb','rock_largeB.glb','desk_computer.glb','desk_chair.glb'],
+    'alien': ['House_Single.gltf','SolarPanel_Ground.gltf','GeodesicDome.gltf','Rock_1.gltf','Rock_3.gltf','Tree_Spiral_1.gltf','Enemy_ExtraSmall.gltf','Enemy_Large.gltf','Plant_1.gltf','Plant_2.gltf','Pickup_Crate.gltf','Rover_1.gltf','House_Long.gltf','House_Cylinder.gltf','Building_L.gltf','Rock_2.gltf','Rock_4.gltf','Tree_Lava_1.gltf','Tree_Blob_1.gltf','Tree_Spikes_1.gltf','Bush_1.gltf','Grass_2.gltf'],
 }
 def kind(name):
     name = name.lower()
@@ -39,5 +39,7 @@ def extract(directory):
         seen.add(group)
         print(f'{group}: {len(PACKS[group])} modelos importados')
     if seen != set(PACKS): raise SystemExit('Pacotes ausentes: '+', '.join(set(PACKS)-seen))
+    from build_eva import build
+    build(ROOT)
 if __name__ == '__main__':
     extract(sys.argv[1] if len(sys.argv)>1 else ROOT)

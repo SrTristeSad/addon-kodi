@@ -18,24 +18,29 @@ const RegionView = preload("res://scripts/region_view.gd")
 const CELL = 4.0
 const RADIUS = 12
 const DAY = 24
+const FEMALE_VARIANTS = ["a", "b", "c", "d", "e", "f"]
+const MALE_VARIANTS = ["a", "b", "c", "d", "e", "f", "g"]
+const ROCKS = ["alien/Rock_1.gltf", "alien/Rock_2.gltf", "alien/Rock_4.gltf", "space/rock_largeB.glb", "space/rock_crystalsLargeA.glb", "space/crater.glb", "space/craterLarge.glb"]
+const FLORA = ["alien/Tree_Spiral_1.gltf", "alien/Tree_Lava_1.gltf", "alien/Tree_Blob_1.gltf", "alien/Tree_Spikes_1.gltf", "alien/Bush_1.gltf", "alien/Grass_2.gltf"]
+
 const BUILD = {
 	"core": ["Comando", 0, "space/hangar_roundA.glb", Color("b5cad9")],
 	"home": ["Habitação", 16, "alien/House_Single.gltf", Color("e0aa78")],
 	"solar": ["Painel solar", 10, "alien/SolarPanel_Ground.gltf", Color("3769a7")],
 	"water": ["Extrator de água", 15, "space/machine_barrelLarge.glb", Color("65bacc")],
-	"oxygen": ["Gerador de O2", 15, "space/machine_generator.glb", Color("9ce2df")],
+	"oxygen": ["Gerador de O2", 15, "space/machine_generatorLarge.glb", Color("9ce2df")],
 	"farm": ["Estufa", 20, "space/hangar_roundGlass.glb", Color("78a962")],
-	"mine": ["Mineradora", 18, "space/machine_wireless.glb", Color("b58ca5")],
+	"mine": ["Mineradora", 18, "space/machine_wirelessCable.glb", Color("b58ca5")],
 	"lab": ["Laboratório", 18, "alien/GeodesicDome.gltf", Color("82afbe")],
-	"workshop": ["Oficina", 20, "space/hangar_roundA.glb", Color("bd977a")],
+	"workshop": ["Oficina", 20, "space/hangar_largeA.glb", Color("bd977a")],
 	"solar_array": ["Solar avançado", 25, "alien/SolarPanel_Ground.gltf", Color("79b4df")],
 	"corridor": ["Corredor", 6, "space/corridor_cross.glb", Color("8aa9b5")],
-	"school": ["Escola", 18, "space/hangar_roundA.glb", Color("b9b87f")],
-	"clinic": ["Hospital", 24, "space/hangar_roundGlass.glb", Color("e1e9e8")],
-	"robot_dock": ["Estação robótica", 22, "space/machine_generator.glb", Color("d3aa54")],
-	"guard_post": ["Posto de guarda", 16, "space/machine_wireless.glb", Color("b2a18a")],
+	"school": ["Escola", 18, "alien/House_Long.gltf", Color("b9b87f")],
+	"clinic": ["Hospital", 24, "space/hangar_roundB.glb", Color("e1e9e8")],
+	"robot_dock": ["Estação robótica", 22, "space/hangar_smallB.glb", Color("d3aa54")],
+	"guard_post": ["Posto de guarda", 16, "space/hangar_smallA.glb", Color("b2a18a")],
 	"turret": ["Torre defensiva", 24, "space/turret_single.glb", Color("b08065")],
-	"expedition": ["Controle de rover", 22, "alien/GeodesicDome.gltf", Color("9bafcf")],
+	"expedition": ["Controle de rover", 22, "space/satelliteDish_large.glb", Color("9bafcf")],
 	"landing_pad": ["Plataforma de pouso", 20, "space/platform_large.glb", Color("8198a6")],
 }
 var exploration = Exploration.new()
@@ -229,46 +234,63 @@ func primitive(size: Vector3, color: Color, parent: Node3D) -> MeshInstance3D:
 	parent.add_child(m)
 	return m
 
+func terrain_color(noise: FastNoiseLite, point: Vector3) -> Color:
+	var n = (noise.get_noise_2d(point.x, point.z) + 1.0) * 0.5
+	var fine = (noise.get_noise_2d(point.x * 3.2 + 70.0, point.z * 3.2 - 100.0) + 1.0) * 0.5
+	var tint = Color("574f60").lerp(Color("9c725d"), smoothstep(0.15, 0.70, n))
+	return tint.lerp(Color("d0a17c"), smoothstep(0.62, 0.88, n)).darkened(fine * 0.10)
+
 func generate_land(scatter: bool = true):
-	var ground = primitive(Vector3(104, 0.5, 104), Color("8d6657"), world)
-	ground.position.y = -0.27
+	var backdrop = primitive(Vector3(150, 0.5, 150), Color("76635f"), world)
+	backdrop.position.y = -0.32
 	var noise = FastNoiseLite.new()
 	noise.seed = seed_value
-	noise.frequency = 0.085
-	var mesh = MultiMesh.new()
-	mesh.transform_format = MultiMesh.TRANSFORM_3D
-	mesh.use_colors = true
-	var tile = BoxMesh.new()
-	tile.size = Vector3(CELL - 0.025, 0.06, CELL - 0.025)
-	mesh.mesh = tile
-	mesh.instance_count = (RADIUS * 2 + 1) * (RADIUS * 2 + 1)
-	var idx = 0
+	noise.frequency = 0.045
+	# Continuous colored ground. Navigation remains on the original flat grid.
+	var surface = SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for x in range(-26, 26):
+		for z in range(-26, 26):
+			var a = Vector3(x * 2.0, -0.045, z * 2.0)
+			var b = a + Vector3(2, 0, 0)
+			var c = a + Vector3(0, 0, 2)
+			var d = a + Vector3(2, 0, 2)
+			for point in [a, b, c, b, d, c]:
+				surface.set_normal(Vector3.UP)
+				surface.set_color(terrain_color(noise, point))
+				surface.add_vertex(point)
+	var terrain = MeshInstance3D.new()
+	terrain.name = "ContinuousTerrain"
+	terrain.mesh = surface.commit()
+	var material = StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.roughness = 1.0
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	terrain.material_override = material
+	world.add_child(terrain)
 	for x in range(-RADIUS, RADIUS + 1):
 		for z in range(-RADIUS, RADIUS + 1):
 			var p = Vector2i(x, z)
-			mesh.set_instance_transform(idx, Transform3D(Basis.IDENTITY, position_of(p) + Vector3(0, -0.03, 0)))
-			var n = (noise.get_noise_2d(x * CELL, z * CELL) + 1.0) * 0.5
-			mesh.set_instance_color(idx, Color("725248").lerp(Color("bb8b6e"), n))
-			idx += 1
 			if not scatter or maxi(absi(x), absi(z)) < 4 or p == Vector2i(4, 1):
 				continue
 			var chance = rng.randf()
 			if chance < 0.035:
 				place_deposit(p, rng.randi_range(55, 120))
 			elif chance < 0.09:
-				var path = "alien/Rock_1.gltf" if chance < 0.07 else "alien/Tree_Spiral_1.gltf"
-				place_decoration(p, path, rng.randf_range(1.0, 2.8), rng.randf_range(0, TAU))
-	var terrain = MultiMeshInstance3D.new()
-	terrain.multimesh = mesh
-	var material = StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	material.roughness = 1
-	terrain.material_override = material
-	world.add_child(terrain)
-	# Guarantee a nearby ore deposit in every seed.
+				var options = ROCKS if chance < 0.07 else FLORA
+				var pick = posmod(seed_value + x * 173 + z * 347, options.size())
+				place_decoration(p, options[pick], rng.randf_range(1.0, 2.8), rng.randf_range(0, TAU))
 	var ore = Vector2i(4, 1)
 	if scatter and not grid.is_point_solid(ore):
 		place_deposit(ore, 100)
+	# Scenic formations outside the buildable area do not alter pathfinding.
+	if DisplayServer.get_name() != "headless":
+		for i in range(14):
+			var angle = TAU * float(i) / 14.0
+			var radial = Vector3(cos(angle), 0, sin(angle))
+			var rock = make_model(ROCKS[posmod(seed_value + i, 5)], 6.0 + float(i % 4) * 2.0, Color("716b79"))
+			rock.position = radial * 57.0
+			rock.rotation.y = angle
 
 func place_deposit(p: Vector2i, amount: float):
 	var model = make_model("space/rock_crystals.glb", 2.2, Color("91cee0"))
@@ -286,13 +308,16 @@ func place_decoration(p: Vector2i, path: String, width: float, yaw: float):
 func make_model(path: String, width: float, color: Color, human: bool = false) -> Node3D:
 	var holder = Node3D.new()
 	world.add_child(holder)
+	var visual = Node3D.new()
+	visual.name = "BodyVisual"
+	holder.add_child(visual)
 	var full = "res://assets/" + path
 	if ResourceLoader.exists(full):
 		if not scenes.has(full):
 			scenes[full] = load(full)
 		var model = scenes[full].instantiate() as Node3D
 		if model != null:
-			holder.add_child(model)
+			visual.add_child(model)
 			var bounds = mesh_bounds(model, holder)
 			var extent = bounds.size.y if human else maxf(bounds.size.x, bounds.size.z)
 			if extent > 0.001:
@@ -301,10 +326,10 @@ func make_model(path: String, width: float, color: Color, human: bool = false) -
 				model.position -= Vector3(bounds.get_center().x, bounds.position.y, bounds.get_center().z) * factor
 			return holder
 	var height = width if human else width * 0.6
-	var m = primitive(Vector3(width * (0.5 if human else 1.0), height, width * (0.4 if human else 1.0)), color, holder)
+	var m = primitive(Vector3(width * (0.5 if human else 1.0), height, width * (0.4 if human else 1.0)), color, visual)
 	m.position.y = height * 0.5
 	if human:
-		var head = primitive(Vector3.ONE * width * 0.34, Color("d7a67e"), holder)
+		var head = primitive(Vector3.ONE * width * 0.34, Color("d7a67e"), visual)
 		head.position.y = height
 	return holder
 
@@ -410,6 +435,16 @@ func place_building(p: Vector2i, kind: String, initial: bool = false):
 	buildings[p] = {"kind": kind, "node": model}
 	set_obstacle(p, true)
 	habitat.add_room(p)
+	if DisplayServer.get_name() != "headless":
+		var sign = Label3D.new()
+		sign.text = data[0]
+		sign.font_size = 36
+		sign.pixel_size = 0.012
+		sign.outline_size = 7
+		sign.modulate = Color.WHITE
+		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		world.add_child(sign)
+		sign.position = position_of(p) + Vector3(0, maxf(2.35, mesh_bounds(model, model).size.y + 0.35), 0)
 	if not initial:
 		stocks.metal -= data[1]
 		technology.spend_build(kind)
@@ -427,9 +462,12 @@ func count_kind(kind: String) -> int:
 func spawn_human(p: Vector2i, female: bool, child: bool, parents: Array, region: String = "") -> Dictionary:
 	next_id += 1
 	var sex = "female" if female else "male"
-	var letter = ["a", "b", "c"][rng.randi_range(0, 2)]
+	var variants = FEMALE_VARIANTS if female else MALE_VARIANTS
+	var letter = variants[rng.randi_range(0, variants.size() - 1)]
 	if not parents.is_empty():
-		letter = parents[rng.randi_range(0, parents.size() - 1)].variant
+		var inherited: String = parents[rng.randi_range(0, parents.size() - 1)].variant
+		if inherited in variants:
+			letter = inherited
 	var model = make_model("human/character-" + sex + "-" + letter + ".glb", 1.65, Color("c3a8da") if female else Color("a6c6e2"), true)
 	model.position = position_of(habitat.nearest_home(p) if child and count_kind("home") > 0 else nearest_free(p))
 	var names = ["Lia", "Mara", "Nina", "Iris", "Luna"] if female else ["Alex", "Caio", "Noah", "Davi", "Theo"]
@@ -454,14 +492,12 @@ func spawn_human(p: Vector2i, female: bool, child: bool, parents: Array, region:
 	return u
 
 func play_anim(model: Node3D, name: String):
-	var list = model.find_children("*", "AnimationPlayer", true, false)
-	if list.is_empty():
-		return
-	var player = list[0] as AnimationPlayer
-	player.speed_scale = speed
-	if player.has_animation(name) and player.current_animation != name:
-		player.get_animation(name).loop_mode = Animation.LOOP_LINEAR
-		player.play(name, 0.18)
+	for item in model.find_children("*", "AnimationPlayer", true, false):
+		var player = item as AnimationPlayer
+		player.speed_scale = speed
+		if player.has_animation(name) and player.current_animation != name:
+			player.get_animation(name).loop_mode = Animation.LOOP_LINEAR
+			player.play(name, 0.18)
 
 func walk_units(delta: float):
 	# Delta is simulation time, independent of the UI speed multiplier.

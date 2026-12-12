@@ -1,4 +1,4 @@
-# Genesis Colony — protótipo 0.18
+# Genesis Colony — protótipo 0.19
 
 Nome provisório. Jogo offline de gerenciamento de uma colônia espacial em 3D. Projeto Godot 4.3+ (GDScript, renderizador Compatibility), pensado para PC. Não requer servidor ou dependências de terceiros.
 
@@ -16,7 +16,7 @@ Se clonou a branch, coloque os três ZIPs originais em uma pasta: `kenney_mini-c
 python import_assets.py caminho/para/os/zips
 ```
 
-O script extrai somente os 31 modelos usados/reservados pelo protótipo, textura e licenças. Os assets ficam em `assets/`, ignorado pelo Git. Sem eles, o projeto tenta usar formas geométricas provisórias; recomenda-se o pacote completo para testar a arte.
+O script extrai 63 modelos originais e gera dois trajes animados, textura e licenças. Os assets ficam em `assets/`, ignorado pelo Git. Sem eles, o projeto tenta usar formas geométricas provisórias; recomenda-se o pacote completo para testar a arte.
 
 ## Controles
 
@@ -181,3 +181,12 @@ Salvamento de esquema 13 migra o esquema 12 preservando moradores, estoques e mi
 A versão 0.17 passou nos 16 testes do GitHub Actions. A captura do usuário mostrou a interface cortada na janela de 924×578. A barra de recursos agora tem linha própria, a lateral tem três abas roláveis e o menu de construção mostra apenas uma categoria de até seis botões por vez. O registro pode ser aberto/fechado; Centralizar retorna a câmera à base. Esc cancela a construção. Botões indisponíveis informam a causa e o cursor mostra a razão de posicionamento inválido.
 
 Se houver menos de 18 metais, nenhuma mineradora acessível com minério e nenhum transporte suficiente em curso, um adulto pode coletar 2 metais por hora manualmente de uma jazida, sem energia. A entrega continua física, e necessidades vitais e riscos interrompem a tarefa. Não há criação de metal gratuito. Salvamento de esquema 14 migra o esquema 13. Teste interface_smoke verifica agrupamento e conservação de minério. Aparência gráfica ainda requer teste no editor.
+
+## 0.19 — Direção artística e trajes EVA
+
+- Dois trajes espaciais completos derivados dos astronautas multipartes do Kenney Space Kit. `build_eva.py` adapta as seis partes ao esqueleto Kenney Mini Characters, mantendo 32 animações. Os originais permanecem intactos.
+- Troca automática entre roupa civil e EVA, sem alterar a identidade nem os dados biológicos. Capacete com visor, braços, pernas e mochila integrados à malha animada. Regionalmente, os avatares externos usam EVA.
+- 13 aparências civis, com variantes válidas por sexo. Os saves anteriores são aceitos pelo esquema 15; a versão 0.18 não deve carregar saves novos.
+- Edifícios com modelos distintos, nomes flutuantes, interiores com cores e mobiliário por função. Exteriores visíveis inicialmente; marque Mostrar interiores na aba Gestão para alternar.
+- Superfície contínua com cores interpoladas, sem quadrados separados; mais variedade de pedras, crateras e plantas decorativas. O chão navegável continua plano para preservar as rotas e as partidas.
+- Teste visual headless verifica alternância dos modelos, reutilização e compatibilidade; não substitui a inspeção gráfica no jogo com os assets importados.

@@ -10,7 +10,7 @@ const DOOR = Color("b9d4df")
 var colony
 var navigation = AStarGrid2D.new()
 var rooms = {}
-var cutaway = true
+var cutaway = false
 
 func attach(owner: Node3D):
 	colony = owner
@@ -81,7 +81,7 @@ func add_room(p: Vector2i):
 	room.name = "Interior"
 	colony.world.add_child(room)
 	room.position = colony.position_of(p)
-	var base = Color("52686b") if b.kind == "corridor" else Color("637d84")
+	var base: Color = colony.BUILD[b.kind][3].darkened(0.48)
 	piece(room, Vector3(3.96, 0.10, 3.96), Vector3(0, 0.01, 0), base)
 	piece(room, Vector3(1.34, 0.03, 3.94), Vector3(0, 0.073, 0), Color("84989b"))
 	piece(room, Vector3(3.94, 0.03, 1.34), Vector3(0, 0.073, 0), Color("84989b"))
@@ -112,10 +112,23 @@ func add_room(p: Vector2i):
 				for z in [-1.35, 1.35]:
 					piece(room, Vector3(0.82, 0.62, 0.68), Vector3(x, 0.42, z), Color("b5aa79"))
 					piece(room, Vector3(0.68, 0.06, 0.52), Vector3(x, 0.76, z), Color("d9ddc1"))
-		"core", "lab", "workshop", "expedition":
+		"lab":
+			for x in [-1.37, 1.37]:
+				piece(room, Vector3(0.84, 0.72, 0.88), Vector3(x, 0.42, -1.35), Color("e2e8ea"))
+				piece(room, Vector3(0.40, 0.60, 0.40), Vector3(x, 1.08, -1.35), Color("68b5d9"))
+				piece(room, Vector3(0.72, 1.12, 0.70), Vector3(x, 0.67, 1.35), Color("415d7d"))
+		"workshop":
+			for x in [-1.37, 1.37]:
+				piece(room, Vector3(0.83, 0.9, 0.83), Vector3(x, 0.52, -1.36), Color("d09b4e"))
+				piece(room, Vector3(0.65, 0.20, 0.65), Vector3(x, 1.05, -1.36), FRAME)
+				piece(room, Vector3(0.8, 0.75, 0.8), Vector3(x, 0.45, 1.36), Color("735b46"))
+		"expedition", "core":
 			for x in [-1.37, 1.37]:
 				piece(room, Vector3(0.83, 0.85, 0.83), Vector3(x, 0.52, -1.36), FRAME)
 				piece(room, Vector3(0.63, 0.06, 0.62), Vector3(x, 0.97, -1.36), Color("74c8c5"))
+				var console = colony.make_model("space/desk_computer.glb", 0.70, Color("a2c7d0"))
+				console.reparent(room, false)
+				console.position = Vector3(x, 0.99, -1.36)
 				piece(room, Vector3(0.77, 0.62, 0.77), Vector3(x, 0.41, 1.36), Color("a8aa93"))
 	var doors = []
 	for off in DIRECTIONS:
@@ -125,7 +138,7 @@ func add_room(p: Vector2i):
 		frame.rotation.y = PI * 0.5 if off.x != 0 else 0.0
 		# Low walls in the cutaway preserve visibility. Each boundary has a portal.
 		for x in [-1.38, 1.38]:
-			piece(frame, Vector3(1.14, 0.55, 0.12), Vector3(x, 0.36, 0), WALL)
+			piece(frame, Vector3(1.14, 0.55, 0.12), Vector3(x, 0.36, 0), colony.BUILD[b.kind][3])
 			piece(frame, Vector3(0.12, 2.0, 0.16), Vector3(x * 0.55, 1.08, 0), FRAME)
 		piece(frame, Vector3(1.65, 0.15, 0.16), Vector3(0, 2.15, 0), FRAME)
 		var left = piece(frame, Vector3(0.72, 2.0, 0.08), Vector3(-0.36, 1.08, 0), DOOR)

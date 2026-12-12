@@ -2,7 +2,7 @@ extends RefCounted
 ## Local, versioned saves. Variant serialization preserves integer IDs and vectors.
 ## Only plain data is serialized; scene nodes and object deserialization are excluded.
 const MAGIC = 0x47435331
-const VERSION = 14
+const VERSION = 15
 const MAX_BYTES = 32 * 1024 * 1024
 const NUMBER = -1
 const PATHS = {"manual": "user://genesis_manual.gcs", "auto": "user://genesis_auto.gcs"}
@@ -125,7 +125,7 @@ func nonnegative(value: Dictionary) -> bool:
 	return true
 
 func upgrade_legacy(s):
-	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]:
+	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]:
 		return s
 	var migrated = s.duplicate(true)
 	if migrated.version == 1:
@@ -228,7 +228,7 @@ func validate(s) -> String:
 		if typeof(s.buildings[p]) != TYPE_STRING or not colony.BUILD.has(s.buildings[p]) or (p != Vector2i.ZERO and s.buildings[p] == "core") or not colony.technology.unlocked(s.buildings[p], s.technology):
 			return "Construção inválida."
 	for item in s.terrain.values():
-		if not shape(item, {"model": TYPE_STRING, "width": NUMBER, "yaw": NUMBER}) or item.model not in ["alien/Rock_1.gltf", "alien/Tree_Spiral_1.gltf"] or item.width <= 0 or item.width > 4:
+		if not shape(item, {"model": TYPE_STRING, "width": NUMBER, "yaw": NUMBER}) or item.model not in (colony.ROCKS + colony.FLORA) or item.width <= 0 or item.width > 4:
 			return "Decoração inválida."
 	for amount in s.deposits.values():
 		if not is_number(amount) or amount <= 0 or amount > 120:
@@ -245,7 +245,7 @@ func validate(s) -> String:
 		var r = records[id]
 		if typeof(id) != TYPE_INT or id <= 0 or id > s.next_id or not shape(r, RECORD_FIELDS):
 			return "Registro de colono inválido."
-		if r.id != id or r.variant not in ["a", "b", "c"] or not genes_valid(r.genes) or r.born > s.hour or r.death_hour > s.hour or (r.death_hour < -1) or r.generation < 0:
+		if r.id != id or r.variant not in (colony.FEMALE_VARIANTS if r.female else colony.MALE_VARIANTS) or not genes_valid(r.genes) or r.born > s.hour or r.death_hour > s.hour or (r.death_hour < -1) or r.generation < 0:
 			return "Dados genealógicos inválidos."
 		for ids in [r.parents, r.children, r.couples]:
 			if not ids_valid(ids, records) or id in ids:
@@ -258,7 +258,7 @@ func validate(s) -> String:
 		if not shape(u, HUMAN_FIELDS) or live.has(u.id) or not records.has(u.id) or records[u.id].death_hour >= 0:
 			return "Colono inválido ou duplicado."
 		live[u.id] = true
-		if u.variant not in ["a", "b", "c"] or not genes_valid(u.genes) or not position(u.position) or u.born > s.hour or u.generation < 0:
+		if u.variant not in (colony.FEMALE_VARIANTS if u.female else colony.MALE_VARIANTS) or not genes_valid(u.genes) or not position(u.position) or u.born > s.hour or u.generation < 0:
 			return "Aparência ou posição de colono inválida."
 		if u.task not in ["idle", "work", "deliver", "eat", "drink", "sleep", "rest", "play", "shelter", "treat", "study", "leisure", "evacuate", "hand_mine"] or u.preference not in colony.PREFERENCES or u.stage not in ["Bebê", "Criança", "Adolescente", "Adulto", "Idoso"]:
 			return "Tarefa ou profissão inválida."

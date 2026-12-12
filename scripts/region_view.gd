@@ -134,25 +134,24 @@ func build_scene():
 	noise.seed = int(random.randi())
 	noise.frequency = 0.12
 	block(Vector3(100, 0.5, 100), palette[0], Vector3(0, -0.35, 0))
-	var tiles = MultiMesh.new()
-	tiles.transform_format = MultiMesh.TRANSFORM_3D
-	tiles.use_colors = true
-	var tile = BoxMesh.new()
-	tile.size = Vector3(3.98, 0.12, 3.98)
-	tiles.mesh = tile
-	tiles.instance_count = 625
-	var i = 0
-	for x in range(-12, 13):
-		for z in range(-12, 13):
-			var position = Vector3(x * 4, -0.06, z * 4)
-			var n = (noise.get_noise_2d(x * 4, z * 4) + 1.0) * 0.5
-			tiles.set_instance_transform(i, Transform3D(Basis.IDENTITY, position))
-			tiles.set_instance_color(i, palette[0].lerp(palette[1], n))
-			i += 1
-	var terrain = MultiMeshInstance3D.new()
-	terrain.multimesh = tiles
+	var surface = SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for x in range(-25, 25):
+		for z in range(-25, 25):
+			var a = Vector3(x * 2.0, -0.045, z * 2.0)
+			var b = a + Vector3(2, 0, 0)
+			var c = a + Vector3(0, 0, 2)
+			var d = a + Vector3(2, 0, 2)
+			for point in [a, b, c, b, d, c]:
+				var n = (noise.get_noise_2d(point.x, point.z) + 1.0) * 0.5
+				surface.set_normal(Vector3.UP)
+				surface.set_color(palette[0].lerp(palette[1], n))
+				surface.add_vertex(point)
+	var terrain = MeshInstance3D.new()
+	terrain.mesh = surface.commit()
 	var material = StandardMaterial3D.new()
 	material.vertex_color_use_as_albedo = true
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	terrain.material_override = material
 	scene.add_child(terrain)
 	block(Vector3(46, 0.08, 3.0), palette[2], Vector3(0, 0.04, 0))
@@ -242,6 +241,9 @@ func refresh_settlement():
 		avatar.reparent(settlement_scene, false)
 		avatar.position = Vector3(23 + i * 2.0, 0, 3.8)
 		avatar.scale = u.node.scale
+		var display_unit = u.duplicate()
+		display_unit.node = avatar
+		colony.environment.sync_visual(display_unit, false, true)
 		colony.play_anim(avatar, "idle")
 
 func update_rover(delta: float, snap: bool = false):
