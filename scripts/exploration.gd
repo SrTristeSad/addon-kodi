@@ -7,7 +7,7 @@ const REGIONS = {
 	"ice": {"name": "Vale glacial", "terrain": "Gelo / -52°C", "hours": 10.0, "metal": 40, "water": 160},
 	"crystal": {"name": "Cânion cristalino", "terrain": "Montanhoso / -30°C", "hours": 14.0, "metal": 220, "water": 10},
 }
-const MODES = {"survey": "Mapear", "outpost": "Instalar posto", "haul": "Priorizar metal", "haul_water": "Priorizar água"}
+const MODES = {"survey": "Mapear", "outpost": "Instalar posto", "haul": "Priorizar metal", "haul_water": "Priorizar água", "supply": "Abastecer"}
 const ROVER_METAL = 12.0
 const ROVER_COMPONENTS = 3.0
 var colony
@@ -65,6 +65,8 @@ func can_launch(id: String, mode: String) -> bool:
 		return false
 	if mode in ["haul", "haul_water"] and (not r.outpost or r.metal + r.water <= 0):
 		return false
+	if mode == "supply" and not colony.settlements.can_supply(id):
+		return false
 	var cost = costs(mode)
 	return colony.stocks.metal >= cost.metal and colony.stocks.components >= cost.components
 
@@ -74,6 +76,8 @@ func launch(id: String, mode: String) -> bool:
 	var cost = costs(mode)
 	colony.stocks.metal -= cost.metal
 	colony.stocks.components -= cost.components
+	if mode == "supply":
+		colony.settlements.debit_supply()
 	state.mission = {"region": id, "mode": mode, "site": station(), "progress": 0.0}
 	colony.message("Expedição programada: %s / %s." % [REGIONS[id].name, MODES[mode]])
 	colony.refresh_ui()
@@ -103,6 +107,9 @@ func work(u: Dictionary, efficiency: float):
 		"outpost":
 			r.outpost = true
 			colony.message("Posto remoto instalado: " + name)
+		"supply":
+			colony.settlements.receive_supply(mission.region)
+			colony.message("Suprimentos entregues: " + name)
 		"haul", "haul_water":
 			var water = mini(20, r.water) if mission.mode == "haul_water" else 0
 			var metal = mini(20 - water, r.metal)
@@ -140,7 +147,7 @@ func valid_state(data: Dictionary, buildings: Dictionary) -> bool:
 	if typeof(m.get("progress")) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(m.progress)) or m.progress < 0 or m.progress >= duration(m.region, m.mode):
 		return false
 	var r: Dictionary = data.regions[m.region]
-	return (m.mode == "survey" and not r.surveyed) or (m.mode == "outpost" and r.surveyed and not r.outpost) or (m.mode in ["haul", "haul_water"] and r.outpost and r.metal + r.water > 0)
+	return (m.mode == "survey" and not r.surveyed) or (m.mode == "outpost" and r.surveyed and not r.outpost) or (m.mode in ["haul", "haul_water"] and r.outpost) or (m.mode == "supply" and r.outpost)
 
 func status() -> String:
 	if not state.rover:
@@ -170,7 +177,7 @@ func create_ui(root: Control):
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(info)
 		var buttons = {}
-		for mode in MODES:
+		for mode in ["survey", "outpost", "haul", "haul_water"]:
 			var button = Button.new()
 			button.text = MODES[mode]
 			button.pressed.connect(launch.bind(id, mode))
@@ -180,7 +187,13 @@ func create_ui(root: Control):
 		visit.text = "Ver 3D"
 		visit.pressed.connect(colony.region_view.enter.bind(id))
 		row.add_child(visit)
-		rows[id] = {"info": info, "buttons": buttons, "visit": visit}
+		var settle = Button.new()
+		settle.text = "Colônia"
+		settle.pressed.connect(func():
+			window.hide()
+			colony.settlements.open_window(id))
+		row.add_child(settle)
+		rows[id] = {"info": info, "buttons": buttons, "visit": visit, "settle": settle}
 	var note = Label.new()
 	note.text = "Mapear/transportar: 2 metal. Posto: 16 metal + 2 comp.\nAté 20 recursos por viagem, com prioridade escolhida. Operador, energia e tempo estável necessários."
 	box.add_child(note)
@@ -200,5 +213,6 @@ func refresh_ui():
 		row.info.text = "%s\n%s" % [REGIONS[id].name, REGIONS[id].terrain]
 		row.visit.disabled = not r.surveyed
 		row.info.text += "\n" + ("Não mapeado" if not r.surveyed else "%d M / %d A%s" % [r.metal, r.water, " | Posto ativo" if r.outpost else ""])
-		for mode in MODES:
+		row.settle.disabled = not r.outpost
+		for mode in row.buttons:
 			row.buttons[mode].disabled = not can_launch(id, mode)

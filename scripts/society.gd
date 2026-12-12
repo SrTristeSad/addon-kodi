@@ -195,7 +195,7 @@ func create_ui(root: Control):
 
 func open_window():
 	picker.clear()
-	for u in colony.units:
+	for u in colony.units + colony.settlements.residents:
 		picker.add_item(u.name, u.id)
 	for index in range(picker.item_count):
 		if picker.get_item_id(index) == colony.selected:

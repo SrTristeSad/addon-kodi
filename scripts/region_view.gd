@@ -18,6 +18,8 @@ var panel: PanelContainer
 var summary: Label
 var buttons: Dictionary = {}
 var shown_counts: Dictionary = {}
+var settlement_scene: Node3D
+var settlement_signature = ""
 
 func attach(owner: Node3D):
 	colony = owner
@@ -37,6 +39,10 @@ func create_ui(root: Control, panels: Array):
 		button.pressed.connect(launch.bind(mode))
 		box.add_child(button)
 		buttons[mode] = button
+	var settlement_button = Button.new()
+	settlement_button.text = "Gerenciar posto / moradores"
+	settlement_button.pressed.connect(func(): colony.settlements.open_window(active))
+	box.add_child(settlement_button)
 	var map_button = Button.new()
 	map_button.text = "Mapa regional"
 	map_button.pressed.connect(colony.exploration.open_window)
@@ -91,6 +97,8 @@ func leave():
 	scene = null
 	rover = null
 	post = null
+	settlement_scene = null
+	settlement_signature = ""
 	markers.clear()
 	shown_counts.clear()
 	active = ""
@@ -184,6 +192,7 @@ func refresh():
 	var ex = colony.exploration
 	var r: Dictionary = ex.state.regions[active]
 	post.visible = r.outpost
+	refresh_settlement()
 	for key in markers:
 		var count = ceili(float(r[key]) / 20.0)
 		if shown_counts.get(key, -1) != count:
@@ -193,6 +202,39 @@ func refresh():
 	for mode in buttons:
 		buttons[mode].disabled = not ex.can_launch(active, mode)
 	summary.text = "%s\n%s\nMetal: %d | Água: %d\n%s\n%s\nColônia continua simulando.\nMarcadores: até 20 unidades cada." % [ex.REGIONS[active].name, ex.REGIONS[active].terrain, r.metal, r.water, "Posto instalado" if r.outpost else "Sem posto", ex.status()]
+
+	summary.text += "\nMoradores: %d/%d" % [colony.settlements.members(active).size(), colony.settlements.capacity(active)]
+
+func refresh_settlement():
+	var data: Dictionary = colony.settlements.state[active]
+	var residents = colony.settlements.members(active)
+	var ids = []
+	for u in residents:
+		ids.append(u.id)
+	var signature = str([data.home, data.farm, data.life, ids])
+	if signature == settlement_signature and is_instance_valid(settlement_scene):
+		return
+	if is_instance_valid(settlement_scene):
+		settlement_scene.free()
+	settlement_scene = Node3D.new()
+	scene.add_child(settlement_scene)
+	settlement_signature = signature
+	for i in range(data.home):
+		var home = model("alien/House_Single.gltf", 4.0, Color("e0aa78"), Vector3(24 + i * 5, 0, 7))
+		home.reparent(settlement_scene, true)
+	if data.farm > 0:
+		var farm = model("space/hangar_roundGlass.glb", 4.0, Color("78a962"), Vector3(24, 0, 13))
+		farm.reparent(settlement_scene, true)
+	if data.life > 0:
+		var life = model("space/machine_generator.glb", 3.5, Color("9ce2df"), Vector3(30, 0, 13))
+		life.reparent(settlement_scene, true)
+	for i in range(residents.size()):
+		var u: Dictionary = residents[i]
+		var sex = "female" if u.female else "male"
+		var avatar = colony.make_model("human/character-" + sex + "-" + u.variant + ".glb", 1.65, Color("c3a8da") if u.female else Color("a6c6e2"), true)
+		avatar.reparent(settlement_scene, false)
+		avatar.position = Vector3(23 + i * 2.0, 0, 3.8)
+		colony.play_anim(avatar, "idle")
 
 func update_rover(delta: float, snap: bool = false):
 	if active == "" or not is_instance_valid(rover):

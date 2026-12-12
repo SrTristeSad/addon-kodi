@@ -91,7 +91,7 @@ func eligible(u: Dictionary) -> bool:
 	return age(u) >= ADULT_AGE and u.health >= 75 and u.food >= 50 and u.water >= 50 and u.rest >= 35 and u.get("illness", 0.0) < 35.0 and u.get("injury", 0.0) < 30.0
 
 func alive(id: int) -> Dictionary:
-	for u in colony.units:
+	for u in colony.units + colony.settlements.residents:
 		if u.id == id and u.health > 0:
 			return u
 	return {}
@@ -253,7 +253,7 @@ func record_death(u: Dictionary, cause: String):
 		partner.partner = -1
 		partner.bond = 0
 		partner.recovery_until = maxi(partner.recovery_until, colony.hour + 24)
-	for other in colony.units:
+	for other in colony.units + colony.settlements.residents:
 		other.affinity.erase(u.id)
 	# Parent IDs and the pregnancy's father remain valid through records.
 

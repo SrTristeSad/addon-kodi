@@ -13,6 +13,7 @@ const Trade = preload("res://scripts/trade.gd")
 const Defense = preload("res://scripts/defense.gd")
 const Society = preload("res://scripts/society.gd")
 const Exploration = preload("res://scripts/exploration.gd")
+const Settlements = preload("res://scripts/settlements.gd")
 const RegionView = preload("res://scripts/region_view.gd")
 const CELL = 4.0
 const RADIUS = 12
@@ -39,6 +40,7 @@ const BUILD = {
 }
 var exploration = Exploration.new()
 var region_view = RegionView.new()
+var settlements = Settlements.new()
 var defense = Defense.new()
 var habitat = Habitat.new()
 var robots = Robots.new()
@@ -108,6 +110,7 @@ func _ready():
 	trade.attach(self)
 	exploration.attach(self)
 	region_view.attach(self)
+	settlements.attach(self)
 	labor.attach(self)
 	environment.attach(self)
 	technology.attach(self)
@@ -417,6 +420,7 @@ func spawn_human(p: Vector2i, female: bool, child: bool, parents: Array) -> Dict
 	medicine.init_unit(u)
 	society.init_unit(u)
 	defense.init_unit(u)
+	u.region = ""
 	units.append(u)
 	play_anim(model, "idle")
 	environment.sync_visual(u)
@@ -523,6 +527,7 @@ func simulate_hour():
 	population.tick()
 	society.social_tick()
 	trade.tick()
+	settlements.tick()
 	refresh_ui()
 	if autosave_enabled and hour % DAY == 0:
 		save_game("auto", false)
@@ -655,6 +660,7 @@ func setup_ui():
 	exploration_button.pressed.connect(exploration.open_window)
 	details.add_child(exploration_button)
 	exploration.create_ui(root)
+	settlements.create_ui(root)
 	family_window = AcceptDialog.new()
 	family_window.title = "Famílias da colônia"
 	family_window.min_size = Vector2i(560, 400)
@@ -818,6 +824,7 @@ func refresh_ui():
 	trade.refresh_ui()
 	exploration.refresh_ui()
 	region_view.refresh()
+	settlements.refresh_ui()
 	status_label.text = "DIA %02d  /  %02d:00  /  %sx\nPopulação: %d / %d\nEnergia: %d / %d\nConstruções: %d | Fauna: %d\nOperadores no posto: %d\nEntregas: %d M / %d C / %d A\nNascimentos: %d | Óbitos: %d\nGestações: %d\nSemente: %d" % [int(hour / DAY) + 1, hour % DAY, str(speed), units.size(), count_kind("home") * 6, power, demand, buildings.size(), fauna.size(), labor.staffed_count(), int(labor.delivered.metal), int(labor.delivered.food), int(labor.delivered.water), population.births, population.deaths, population.pregnancies(), seed_value]
 	status_label.text += "\nFlutuantes: %d (%d dom.) | Pred.: %d\nFauna: +%d / -%d | Ovos: %d" % [ecology.count_species("grazer"), ecology.count_species("grazer", true), ecology.count_species("predator"), ecology.births, ecology.deaths, ecology.eggs_collected]
 	status_label.text += "\nRobôs: %d / %d" % [robots.actors.size(), count_kind("robot_dock") * 2]
@@ -825,6 +832,7 @@ func refresh_ui():
 	status_label.text += "\n" + defense.status()
 	status_label.text += "\n" + trade.status()
 	status_label.text += "\n" + exploration.status()
+	status_label.text += "\nMoradores regionais: %d" % settlements.residents.size()
 	status_label.text += "\n" + environment.describe()
 	inspect_label.text = "\nSelecione um colono, construção ou animal."
 	job_picker.disabled = true

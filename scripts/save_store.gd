@@ -2,7 +2,7 @@ extends RefCounted
 ## Local, versioned saves. Variant serialization preserves integer IDs and vectors.
 ## Only plain data is serialized; scene nodes and object deserialization are excluded.
 const MAGIC = 0x47435331
-const VERSION = 11
+const VERSION = 12
 const MAX_BYTES = 32 * 1024 * 1024
 const NUMBER = -1
 const PATHS = {"manual": "user://genesis_manual.gcs", "auto": "user://genesis_auto.gcs"}
@@ -15,7 +15,7 @@ const HUMAN_FIELDS = {"id": TYPE_INT, "name": TYPE_STRING, "female": TYPE_BOOL, 
 	"father_id": TYPE_INT, "recovery_until": TYPE_INT, "affinity": TYPE_DICTIONARY, "stage": TYPE_STRING,
 	"children": TYPE_ARRAY, "couples": TYPE_ARRAY, "generation": TYPE_INT, "position": TYPE_VECTOR3, "yaw": NUMBER,
 	"suit_air": NUMBER, "exposure": NUMBER, "illness": NUMBER, "injury": NUMBER, "prenatal_for": TYPE_INT, "care_retry": TYPE_INT,
-	"mood": NUMBER, "education": NUMBER, "temperament": TYPE_STRING, "aptitude": TYPE_STRING, "skills": TYPE_DICTIONARY, "social": TYPE_DICTIONARY, "guard_gear": TYPE_BOOL, "guard_xp": NUMBER}
+	"mood": NUMBER, "education": NUMBER, "temperament": TYPE_STRING, "aptitude": TYPE_STRING, "skills": TYPE_DICTIONARY, "social": TYPE_DICTIONARY, "guard_gear": TYPE_BOOL, "guard_xp": NUMBER, "region": TYPE_STRING}
 const ROBOT_FIELDS = {"id": TYPE_INT, "name": TYPE_STRING, "robot": TYPE_BOOL, "battery": NUMBER, "health": NUMBER,
 	"child": TYPE_BOOL, "job": TYPE_STRING, "task": TYPE_STRING, "site": TYPE_VECTOR2I, "destination": TYPE_VECTOR2I,
 	"path": TYPE_ARRAY, "target": TYPE_STRING, "work_hours": TYPE_INT, "cargo_kind": TYPE_STRING, "cargo_amount": NUMBER,
@@ -45,7 +45,7 @@ func snapshot() -> Dictionary:
 		var patch = colony.ecology.plants[p]
 		plants[p] = {"biomass": patch.biomass, "model": patch.model, "yaw": patch.node.rotation.y}
 	var people = []
-	for u in colony.units:
+	for u in colony.units + colony.settlements.residents:
 		var data = u.duplicate(true)
 		data.erase("node")
 		data.erase("cargo_node")
@@ -71,7 +71,7 @@ func snapshot() -> Dictionary:
 		"hour": colony.hour, "clock": colony.clock, "next_id": colony.next_id,
 		"power": colony.power, "demand": colony.demand, "stocks": colony.stocks.duplicate(true),
 		"terrain": colony.terrain_props.duplicate(true), "buildings": buildings, "deposits": deposits,
-		"technology": colony.technology.state.duplicate(true), "trade": colony.trade.state.duplicate(true), "exploration": colony.exploration.state.duplicate(true),
+		"technology": colony.technology.state.duplicate(true), "trade": colony.trade.state.duplicate(true), "exploration": colony.exploration.state.duplicate(true), "settlements": colony.settlements.state.duplicate(true),
 		"people": people, "plants": plants, "animals": animals, "robots": robots,
 		"population": {"records": colony.population.records.duplicate(true), "births": colony.population.births,
 			"deaths": colony.population.deaths, "history": colony.population.family_history.duplicate(true)},
@@ -125,7 +125,7 @@ func nonnegative(value: Dictionary) -> bool:
 	return true
 
 func upgrade_legacy(s):
-	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]:
+	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]:
 		return s
 	var migrated = s.duplicate(true)
 	if migrated.version == 1:
@@ -153,6 +153,12 @@ func upgrade_legacy(s):
 					colony.society.init_unit(u)
 				if migrated.version <= 8:
 					colony.defense.init_unit(u)
+	if migrated.version <= 11:
+		migrated.settlements = colony.settlements.fresh_state()
+		if typeof(migrated.get("people")) == TYPE_ARRAY:
+			for u in migrated.people:
+				if typeof(u) == TYPE_DICTIONARY:
+					u.region = ""
 	if migrated.version <= 9:
 		migrated.exploration = colony.exploration.fresh_state()
 	if migrated.version <= 3 and typeof(migrated.get("people")) == TYPE_ARRAY:
@@ -183,7 +189,7 @@ func validate(s) -> String:
 		"terrain": TYPE_DICTIONARY, "buildings": TYPE_DICTIONARY, "deposits": TYPE_DICTIONARY,
 		"people": TYPE_ARRAY, "plants": TYPE_DICTIONARY, "animals": TYPE_ARRAY, "robots": TYPE_ARRAY,
 		"population": TYPE_DICTIONARY, "labor": TYPE_DICTIONARY, "ecology": TYPE_DICTIONARY,
-		"camera": TYPE_DICTIONARY, "events": TYPE_ARRAY, "autosave": TYPE_BOOL, "technology": TYPE_DICTIONARY, "trade": TYPE_DICTIONARY, "exploration": TYPE_DICTIONARY}):
+		"camera": TYPE_DICTIONARY, "events": TYPE_ARRAY, "autosave": TYPE_BOOL, "technology": TYPE_DICTIONARY, "trade": TYPE_DICTIONARY, "exploration": TYPE_DICTIONARY, "settlements": TYPE_DICTIONARY}):
 		return "Dados da colônia incompletos."
 	if s.hour < 0 or s.clock < 0 or s.clock >= 1.0 or s.next_id < 0 or s.power < 0 or s.demand < 0:
 		return "Relógio ou contadores inválidos."
@@ -278,6 +284,8 @@ func validate(s) -> String:
 		for ids in [u.parents, u.children, u.couples]:
 			if not ids_valid(ids, records):
 				return "Família de colono inválida."
+	if not colony.settlements.valid_state(s.settlements, s.exploration, s.people):
+		return "Colônia secundária inválida."
 	for id in records:
 		if (records[id].death_hour < 0) != live.has(id):
 			return "Registro de vivos e falecidos inconsistente."
@@ -417,6 +425,7 @@ func restore(state: Dictionary) -> Dictionary:
 	colony.world = Node3D.new()
 	colony.add_child(colony.world)
 	colony.units.clear()
+	colony.settlements.residents.clear()
 	colony.robots.actors.clear()
 	colony.buildings.clear()
 	colony.deposits.clear()
@@ -435,6 +444,7 @@ func restore(state: Dictionary) -> Dictionary:
 	colony.technology.state = s.technology
 	colony.trade.state = s.trade
 	colony.exploration.state = s.exploration
+	colony.settlements.state = s.settlements
 	colony.events = s.events
 	colony.autosave_enabled = s.autosave
 	colony.population.records = s.population.records
@@ -474,7 +484,11 @@ func restore(state: Dictionary) -> Dictionary:
 		var record = colony.population.records[u.id]
 		u.children = record.children
 		u.couples = record.couples
-		colony.units.append(u)
+		if u.region == "":
+			colony.units.append(u)
+		else:
+			colony.settlements.residents.append(u)
+			model.hide()
 		colony.population.apply_growth(u, false)
 		colony.labor.sync_cargo(u)
 		colony.environment.sync_visual(u)
@@ -513,6 +527,7 @@ func restore(state: Dictionary) -> Dictionary:
 	colony.technology.close_window()
 	colony.trade.window.hide()
 	colony.exploration.window.hide()
+	colony.settlements.window.hide()
 	colony.society.window.hide()
 	var popup = colony.game_menu.get_popup()
 	popup.set_item_checked(popup.get_item_index(5), colony.autosave_enabled)

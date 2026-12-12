@@ -1,4 +1,4 @@
-# Genesis Colony — protótipo 0.15
+# Genesis Colony — protótipo 0.16
 
 Nome provisório. Jogo offline de gerenciamento de uma colônia espacial em 3D. Projeto Godot 4.3+ (GDScript, renderizador Compatibility), pensado para PC. Não requer servidor ou dependências de terceiros.
 
@@ -161,3 +161,9 @@ Os doze testes da 0.13 passaram no GitHub Actions (run 48988173777).
 ## 0.15 — Regiões 3D e transporte seletivo
 
 Os treze testes da 0.14 passaram (GitHub Actions 48989325989). Após mapear uma região, clique em **Ver 3D**. As três cenas têm terreno e decoração distintos, gerados deterministicamente sem consumir o RNG da colônia. WASD, Q/E e zoom funcionam normalmente. Esc ou Voltar à colônia retorna à câmera original. A colônia continua simulando em segundo plano. O posto remoto aparece após a instalação; os marcadores representam até 20 recursos e desaparecem conforme a reserva diminui. O rover acompanha visualmente o progresso da missão, sem física ou navegação regional. No mapa e na cena, priorize metal ou água; a carga restante pode ser preenchida com o outro recurso. Salvamento formato 11 preserva o progresso da exploração anterior e a câmera da colônia, mesmo quando se salva observando uma região. O carregamento retorna à colônia. Não há ainda colonos residentes, construção livre nem ecossistemas próprios nas regiões. Novo teste `region_view_smoke.gd`; 14 testes previstos, execução pendente.
+
+## 0.16 — Colônias secundárias habitáveis
+
+No mapa regional, instale um posto e use o botão **Colônia** (também disponível na vista 3D). Envie suprimentos pelo rover: 8 metal, 4 comida, 4 água e 4 O2, mais 2 metal de viagem. O custo sai no lançamento; a carga chega ao final da missão. Construa módulos com o metal **local**: habitação (8, duas vagas, máximo 3), estufa (10) e suporte vital (10). Transfira adultos saudáveis sem parceiro, gravidez ou carga, deixando pelo menos um adulto na base principal. A transferência/retorno é instantânea e custa 2 metal na base principal; requer rover disponível, tempo estável e energia. O retorno precisa de vaga na base principal.
+
+Moradores regionais são os mesmos colonos, com ID e genealogia preservados, separados do escalonador principal. Necessidades, envelhecimento, saúde e produção regional são calculados por hora; o suporte vital usa água da reserva finita, e a estufa consome água local. Cada instalação produtiva exige um trabalhador apto; até dois postos de trabalho distintos. Os módulos e avatares são exibidos na vista 3D; não há navegação individual, reprodução, medicina ativa, ciclo energético ou fauna regional nesta etapa. Suprimentos podem faltar e moradores podem morrer. Valores provisórios. O salvamento de esquema 12 mantém estoques, moradores e expedições; esquema 11 migra para regiões inicialmente vazias. Teste `settlement_smoke.gd` incluído. Os 14 testes da versão 0.15 passaram no GitHub Actions; a 0.16 requer nova execução.
