@@ -1,6 +1,7 @@
 extends Node3D
 ## Prototype: one simulation tick = one colony hour. All stocks are abstract units.
 const Labor = preload("res://scripts/labor.gd")
+const Population = preload("res://scripts/population.gd")
 const CELL = 4.0
 const RADIUS = 12
 const DAY = 24
@@ -14,6 +15,7 @@ const BUILD = {
 	"mine": ["Mineradora", 18, "space/machine_wireless.glb", Color("b58ca5")],
 }
 var labor = Labor.new()
+var population = Population.new()
 var rng = RandomNumberGenerator.new()
 var grid = AStarGrid2D.new()
 var buildings = {}
@@ -28,11 +30,14 @@ var clock = 0.0
 var next_id = 0
 var power = 0
 var demand = 0
-var last_birth = -72
 var build_mode = ""
 var selected = -1
 var selected_site = Labor.NONE
 var job_picker: OptionButton
+var family_button: Button
+var family_window: AcceptDialog
+var family_picker: OptionButton
+var family_details: RichTextLabel
 const PREFERENCES = ["auto", "farm", "water", "oxygen", "mine"]
 var seed_value = 0
 var camera_pivot: Node3D
@@ -49,6 +54,7 @@ var events = []
 
 func _ready():
 	labor.attach(self)
+	population.attach(self)
 	rng.randomize()
 	seed_value = rng.randi()
 	rng.seed = seed_value
@@ -295,22 +301,23 @@ func count_kind(kind: String) -> int:
 			count += 1
 	return count
 
-func spawn_human(p: Vector2i, female: bool, child: bool, parents: Array):
+func spawn_human(p: Vector2i, female: bool, child: bool, parents: Array) -> Dictionary:
 	next_id += 1
 	var sex = "female" if female else "male"
 	var letter = ["a", "b", "c"][rng.randi_range(0, 2)]
-	for parent in parents:
-		if parent.female == female:
-			letter = parent.variant
-	var model = make_model("human/character-" + sex + "-" + letter + ".glb", 0.95 if child else 1.65, Color("c3a8da") if female else Color("a6c6e2"), true)
+	if not parents.is_empty():
+		letter = parents[rng.randi_range(0, parents.size() - 1)].variant
+	var model = make_model("human/character-" + sex + "-" + letter + ".glb", 1.65, Color("c3a8da") if female else Color("a6c6e2"), true)
 	model.position = position_of(nearest_free(p))
 	var names = ["Lia", "Mara", "Nina", "Iris", "Luna"] if female else ["Alex", "Caio", "Noah", "Davi", "Theo"]
-	var u = {"id": next_id, "name": names[rng.randi_range(0, names.size() - 1)] + " " + str(next_id), "node": model, "female": female, "variant": letter, "child": child, "born": hour if child else hour - 24 * 20, "parents": [], "food": 90.0, "water": 90.0, "rest": 85.0, "health": 100.0, "path": [], "target": "", "partner": -1, "bond": 0, "job": ["farm", "water", "oxygen", "mine", "solar"][next_id % 5]}
+	var u = {"id": next_id, "name": names[rng.randi_range(0, names.size() - 1)] + " " + str(next_id), "node": model, "female": female, "variant": letter, "child": child, "born": hour, "parents": [], "food": 90.0, "water": 90.0, "rest": 85.0, "health": 100.0, "path": [], "target": "", "partner": -1, "bond": 0, "job": ["farm", "water", "oxygen", "mine", "solar"][next_id % 5]}
 	for parent in parents:
 		u.parents.append(parent.id)
 	labor.init_unit(u)
+	population.initialize(u, parents)
 	units.append(u)
 	play_anim(model, "idle")
+	return u
 
 func spawn_alien(p: Vector2i):
 	var model = make_model("alien/Enemy_ExtraSmall.gltf", 1.25, Color("a3ce70"))
@@ -331,7 +338,7 @@ func play_anim(model: Node3D, name: String):
 func walk_units(delta: float):
 	# Delta is simulation time, independent of the UI speed multiplier.
 	for u in units:
-		var remaining = 6.4 * delta
+		var remaining = 6.4 * delta * (0.72 if u.child or u.stage == "Idoso" else 1.0)
 		while remaining > 0.0001 and not u.path.is_empty():
 			var dest = position_of(u.path[0])
 			var dir = dest - u.node.position
@@ -381,63 +388,27 @@ func simulate_hour():
 	stocks.oxygen = maxf(0.0, stocks.oxygen - units.size() * 0.23)
 	var dead = []
 	for u in units:
-		u.food = maxf(0, u.food - 1.6)
-		u.water = maxf(0, u.water - 2.1)
-		u.rest = maxf(0, u.rest - 2.0)
-		labor.tick(u, efficiency)
+		population.apply_growth(u)
+		population.decay_needs(u)
+		if u.stage != "Bebê":
+			labor.tick(u, efficiency)
 		if stocks.oxygen <= 0 or minf(u.food, u.water) <= 0:
-			u.health -= 5
+			u.health -= 5.0 / float(u.genes.resilience)
 		else:
-			u.health = minf(100, u.health + 0.5)
-		if u.health <= 0:
+			u.health = minf(100.0, u.health + 0.5)
+		if u.health <= 0 or population.age(u) >= u.life_years:
 			dead.append(u)
-		elif u.child and hour - u.born >= 72:
-			u.child = false
-			u.node.scale *= 1.65 / 0.95
-			message(u.name + " chegou à idade adulta.")
 	for u in dead:
-		message(u.name + " não sobreviveu.")
+		var cause = "Velhice" if population.age(u) >= u.life_years else "Falta de recursos vitais"
+		population.record_death(u, cause)
+		message("%s faleceu (%s)." % [u.name, cause])
 		u.node.queue_free()
 		units.erase(u)
 		if selected == u.id:
 			selected = -1
-	update_families()
+	population.tick()
 	update_fauna()
 	refresh_ui()
-
-func update_families():
-	# Abstract consent/compatibility prototype: adults form autonomous exclusive pairs.
-	for u in units:
-		if u.child or u.health < 80:
-			continue
-		if u.partner != -1 and not units.any(func(v): return v.id == u.partner):
-			u.partner = -1
-			u.bond = 0
-		if u.partner == -1 and hour >= 24:
-			for v in units:
-				if v.child or v.partner != -1 or v.female == u.female or v.health < 80:
-					continue
-				if v.id in u.parents or u.id in v.parents or u.parents.any(func(id): return id in v.parents):
-					continue
-				u.partner = v.id
-				v.partner = u.id
-				message(u.name + " e " + v.name + " formaram um casal.")
-				break
-		if u.partner != -1 and u.food > 45 and u.water > 45:
-			u.bond += 1
-	if hour - last_birth < 72 or units.size() >= count_kind("home") * 6 or stocks.food < 30 or stocks.water < 30 or stocks.oxygen < 30:
-		return
-	for u in units:
-		if u.child or not u.female or u.bond < 48 or u.health < 80:
-			continue
-		for v in units:
-			if v.id == u.partner and v.bond >= 48 and v.health > 80:
-				spawn_human(cell_of(u.node.position), rng.randf() < 0.5, true, [u, v])
-				stocks.food -= 5
-				stocks.water -= 5
-				last_birth = hour
-				message("Nasceu " + units.back().name + "! A colônia cresceu.")
-				return
 
 func update_fauna():
 	# Minimal alien population loop; food chains are intentionally deferred.
@@ -511,6 +482,23 @@ func setup_ui():
 	job_picker.item_selected.connect(set_job_preference)
 	job_picker.disabled = true
 	details.add_child(job_picker)
+	family_button = Button.new()
+	family_button.text = "Registro genealógico"
+	family_button.pressed.connect(open_family)
+	details.add_child(family_button)
+	family_window = AcceptDialog.new()
+	family_window.title = "Famílias da colônia"
+	family_window.min_size = Vector2i(560, 400)
+	root.add_child(family_window)
+	var family_box = VBoxContainer.new()
+	family_window.add_child(family_box)
+	family_picker = OptionButton.new()
+	family_picker.item_selected.connect(show_family)
+	family_box.add_child(family_picker)
+	family_details = RichTextLabel.new()
+	family_details.custom_minimum_size = Vector2(520, 300)
+	family_details.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	family_box.add_child(family_details)
 	var log_panel = PanelContainer.new()
 	root.add_child(log_panel)
 	log_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
@@ -548,6 +536,24 @@ func setup_ui():
 	hint.modulate = Color("afc2d4")
 	column.add_child(hint)
 
+func open_family():
+	family_picker.clear()
+	var index = 0
+	for id in population.records:
+		family_picker.add_item(population.name_of(id), id)
+		if id == selected:
+			index = family_picker.item_count - 1
+	if family_picker.item_count > 0:
+		family_picker.select(index)
+		show_family(index)
+	else:
+		family_details.text = "Nenhum registro."
+	family_window.popup_centered(Vector2i(580, 420))
+
+func show_family(index: int):
+	if index >= 0 and index < family_picker.item_count:
+		family_details.text = population.family_text(family_picker.get_item_id(index))
+
 func set_speed(value: float):
 	speed = value
 	for actor in units + fauna:
@@ -580,7 +586,7 @@ func refresh_ui():
 	if not is_instance_valid(stock_label):
 		return
 	stock_label.text = "Metal %d  |  Comida %d  |  Água %d  |  O2 %d" % [int(stocks.metal), int(stocks.food), int(stocks.water), int(stocks.oxygen)]
-	status_label.text = "DIA %02d  /  %02d:00  /  %sx\nPopulação: %d / %d\nEnergia: %d / %d\nConstruções: %d  |  Fauna: %d\nOperadores no posto: %d\nEntregas: %d M / %d C / %d A\nSemente: %d" % [int(hour / DAY) + 1, hour % DAY, str(speed), units.size(), count_kind("home") * 6, power, demand, buildings.size(), fauna.size(), labor.staffed_count(), int(labor.delivered.metal), int(labor.delivered.food), int(labor.delivered.water), seed_value]
+	status_label.text = "DIA %02d  /  %02d:00  /  %sx\nPopulação: %d / %d\nEnergia: %d / %d\nConstruções: %d  |  Fauna: %d\nOperadores no posto: %d\nEntregas: %d M / %d C / %d A\nNascimentos: %d | Óbitos: %d\nGestações: %d\nSemente: %d" % [int(hour / DAY) + 1, hour % DAY, str(speed), units.size(), count_kind("home") * 6, power, demand, buildings.size(), fauna.size(), labor.staffed_count(), int(labor.delivered.metal), int(labor.delivered.food), int(labor.delivered.water), population.births, population.deaths, population.pregnancies(), seed_value]
 	inspect_label.text = "\nSelecione um colono ou construção."
 	job_picker.disabled = true
 	if buildings.has(selected_site):
@@ -602,12 +608,22 @@ func refresh_ui():
 			for v in units:
 				if v.id == u.partner:
 					partner_name = v.name
-			inspect_label.text = "\n%s  •  %s\n%s\nSaciedade: %d%%\nHidratação: %d%%\nDescanso: %d%%\nSaúde: %d%%\nPar: %s" % [u.name, "Criança" if u.child else "Adulto", u.target, int(u.food), int(u.water), int(u.rest), int(u.health), partner_name]
+			inspect_label.text = "\n%s  •  %s\n%s\nSaciedade: %d%%\nHidratação: %d%%\nDescanso: %d%%\nSaúde: %d%%\nPar: %s" % [u.name, u.stage + " (%d anos)" % int(population.age(u)), u.target, int(u.food), int(u.water), int(u.rest), int(u.health), partner_name]
+			inspect_label.text += "\nGeração: %d | Filhos: %d" % [u.generation + 1, u.children.size()]
+			if u.gestation >= 0:
+				inspect_label.text += "\nGravidez: %d%%" % int(clampf(1.0 - float(u.gestation - hour) / Population.GESTATION, 0.0, 1.0) * 100)
+			elif hour < u.recovery_until:
+				inspect_label.text += "\nEm recuperação"
+			if u.partner >= 0:
+				inspect_label.text += "\nAfinidade: %d%%" % int(u.affinity.get(u.partner, 0))
+			inspect_label.text += "\nAltura: %d%% | Metab.: %d%%" % [int(u.genes.height * 100), int(u.genes.metabolism * 100)]
 			if u.cargo_amount > 0.001:
 				inspect_label.text += "\nCarga: %.1f %s" % [u.cargo_amount, Labor.NAMES[u.cargo_kind]]
 			job_picker.select(PREFERENCES.find(u.preference))
 			job_picker.disabled = u.child
 			break
+	if is_instance_valid(family_window) and family_window.visible:
+		show_family(family_picker.selected)
 
 func mouse_ground() -> Vector3:
 	var screen = get_viewport().get_mouse_position()

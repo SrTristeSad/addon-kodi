@@ -1,5 +1,6 @@
 extends SceneTree
 ## After importing assets: godot --headless --path . --script tests/smoke.gd
+const Population = preload("res://scripts/population.gd")
 var failures = 0
 
 func _initialize():
@@ -63,9 +64,12 @@ func run():
 	check(is_equal_approx(colony.stocks.metal, initial_metal + 6.0), "Stock credited on arrival")
 	check(is_zero_approx(u.cargo_amount), "Cargo cleared after delivery")
 	# Remove all adults; no production may occur without staff.
+	var original_ages = {}
 	for worker in colony.units:
+		original_ages[worker.id] = worker.born
 		colony.labor.idle(worker)
-		worker.child = true
+		worker.born = colony.hour - 8 * int(Population.HOURS_PER_YEAR)
+		colony.population.apply_growth(worker, false)
 	var snapshot = colony.stocks.duplicate()
 	var deposit_snapshot = float(colony.deposits[ore].amount)
 	colony.simulate_hour()
@@ -75,7 +79,8 @@ func run():
 	check(colony.stocks.oxygen < snapshot.oxygen, "Oxygen consumption continues")
 	check(is_equal_approx(colony.deposits[ore].amount, deposit_snapshot), "Untouched ore")
 	for worker in colony.units:
-		worker.child = false
+		worker.born = original_ages[worker.id]
+		colony.population.apply_growth(worker, false)
 		colony.labor.idle(worker)
 	var start_hour = colony.hour
 	for i in range(120):

@@ -1,4 +1,4 @@
-# Genesis Colony — protótipo 0.2
+# Genesis Colony — protótipo 0.3
 
 Nome provisório. Jogo offline de gerenciamento de uma colônia espacial em 3D. Projeto Godot 4.3+ (GDScript, renderizador Compatibility), pensado para PC. Não requer servidor ou dependências de terceiros.
 
@@ -21,7 +21,7 @@ O script extrai somente os 25 modelos usados/reservados pelo protótipo, textura
 ## Controles
 
 - WASD/setas: mover a câmera; Q/E: girar; roda do mouse: zoom.
-- Clique em um colono para consultar necessidades, parceiro, carga e definir sua prioridade profissional (não é uma ordem obrigatória). Clique numa construção para consultar ocupação e estoque mineral.
+- Clique em um colono para consultar necessidades, idade, geração, filhos, parceiro, gravidez, afinidade, carga e definir sua prioridade profissional (não é uma ordem obrigatória). Abra **Registro genealógico** para consultar pais, avós, filhos, netos e casais anteriores, inclusive de colonos falecidos. Clique numa construção para consultar ocupação e estoque mineral.
 - Clique num botão de construção e depois em uma célula livre. Verde = permitido; vermelho = bloqueado ou sem metal. Mineradoras devem estar perto de cristais.
 - Esc/clique direito: cancelar construção. II/1x/2x/4x: controlar o tempo.
 
@@ -34,13 +34,15 @@ Cinco colonos adultos, um centro de comando, habitação, painel solar, água, o
 - Grade de construção 25x25 com bloqueios, terreno procedural plano e rota AStarGrid2D.
 - Recursos abstratos, consumo, energia solar e ciclo dia/noite. Máquinas precisam de um colono adulto no posto, exceto painéis solares.
 - Escalonador de tarefas (`scripts/labor.gd`): prioriza estoques baixos, distância e preferência profissional; reserva um operador por máquina e até seis camas por habitação. Só produz após chegar ao posto. Água, comida e metal são transportados em lotes ao comando; O2 entra diretamente na rede de suporte vital. Necessidades urgentes interrompem trabalho sem perder a carga; entrega retomada após beber/comer/descansar. Crianças não trabalham.
-- Formação simplificada de casais adultos, vínculos, nascimento quando os recursos e moradia permitem, crescimento acelerado e variante visual herdada de um dos pais. A aparência infantil é uma versão reduzida do adulto. Não há genética contínua, gravidez simulada ou velhice nesta versão.
+- População (`scripts/population.gd`): 48 horas de simulação equivalem a um ano biológico; bebês (0–2), crianças (3–11), adolescentes (12–17), adultos (18+) e idosos (65+). Fundadores entre 22 e 36 anos. Crescimento proporcional, morte por velhice (74–92 anos) ou falta de recursos, e registro genealógico em memória. Somente adultos trabalham. Bebês permanecem no local e consomem recursos através de cuidado abstrato; crianças maiores se movimentam autonomamente.
+- Vínculos dependem de proximidade, personalidade, necessidades atendidas e afinidade mútua. Casais reprodutivos adultos se formam sem ordens do jogador; parentes diretos, irmãos, tios/sobrinhos e primos de primeiro grau são excluídos. A gravidez dura 36 horas de simulação (nove meses biológicos), aumenta o consumo e reserva capacidade habitacional; o nascimento ocorre mesmo se os recursos caírem após a concepção. Recuperação de 72 horas. Dados dos pais continuam disponíveis mesmo após a morte.
+- Genética: altura, metabolismo, resistência física e sociabilidade derivam da média dos pais, com pequenas variações e limites; variante visual herdada de um dos pais. A altura modifica o modelo, metabolismo modifica consumo e resistência modifica dano por escassez. A aparência infantil continua sendo uma versão reduzida dos modelos adultos, não um novo modelo.
 - Fauna alienígena voadora com deslocamento e reprodução básica limitada a 20 indivíduos. Ainda não há cadeia alimentar, combate ou domesticação.
 - HUD em português, seleção de colonos, registro de eventos e controle de velocidade.
 
 ## Limitações / próxima etapa
 
-Ainda falta validar a execução e o visual no Godot real. O ambiente de autoria não tem o executável do Godot e não consegue baixá-lo. O importador foi executado e a integridade dos arquivos/modelos foi verificada estaticamente. O teste headless ampliado está em `tests/smoke.gd` e precisa ser executado no computador com Godot: `godot --headless --path . --script tests/smoke.gd`. Verifica construção, reserva, chegada, extração, transporte, preempção por sede, produção sem trabalhadores, saldo não negativo e progressão da simulação. O balanceamento, encaixe visual das caixas e animações ainda precisam de teste real. Não há save/load, interiores, animações de trabalho especializadas (usa interagir/sentar/andar), trajes espaciais adaptados, construção/demolição avançada ou IA social profunda.
+Ainda falta validar a execução e o visual no Godot real. O ambiente de autoria não tem o executável do Godot e não consegue baixá-lo. O importador foi executado e a integridade dos arquivos/modelos foi verificada estaticamente. O teste headless ampliado está em `tests/smoke.gd` e precisa ser executado no computador com Godot: `godot --headless --path . --script tests/smoke.gd`. Verifica construção, reserva, chegada, extração, transporte, preempção por sede, produção sem trabalhadores, saldo não negativo e progressão da simulação. O balanceamento, encaixe visual das caixas e animações ainda precisam de teste real. O teste adicional `godot --headless --path . --script tests/population_smoke.gd` cobre afinidade, gestação, herança, parentesco, fases da vida e genealogia após morte. Ambos os testes aguardam execução real. Não há save/load (genealogia não é persistida entre partidas), interiores, cuidadores físicos para bebês, modelos infantis próprios, trajes espaciais adaptados, construção/demolição avançada, separações ou relacionamentos não reprodutivos completos. A simulação de casais nesta versão é limitada a pares reprodutivos; escala temporal e limites de idade são escolhas provisórias de balanceamento.
 
 ## Créditos
 

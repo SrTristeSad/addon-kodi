@@ -143,7 +143,7 @@ func job_score(kind: String, u: Dictionary, distance: int) -> float:
 
 func choose(u: Dictionary):
 	idle(u)
-	if u.health <= 0:
+	if u.health <= 0 or u.stage == "Bebê":
 		return
 	if need(u, true):
 		return
