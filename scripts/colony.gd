@@ -1,0 +1,661 @@
+extends Node3D
+## Prototype: one simulation tick = one colony hour. All stocks are abstract units.
+const CELL = 4.0
+const RADIUS = 12
+const DAY = 24
+const BUILD = {
+	"core": ["Comando", 0, "space/hangar_roundA.glb", Color("b5cad9")],
+	"home": ["Habitação", 16, "alien/House_Single.gltf", Color("e0aa78")],
+	"solar": ["Painel solar", 10, "alien/SolarPanel_Ground.gltf", Color("3769a7")],
+	"water": ["Extrator de água", 15, "space/machine_barrelLarge.glb", Color("65bacc")],
+	"oxygen": ["Gerador de O2", 15, "space/machine_generator.glb", Color("9ce2df")],
+	"farm": ["Estufa", 20, "space/hangar_roundGlass.glb", Color("78a962")],
+	"mine": ["Mineradora", 18, "space/machine_wireless.glb", Color("b58ca5")],
+}
+var rng = RandomNumberGenerator.new()
+var grid = AStarGrid2D.new()
+var buildings = {}
+var deposits = {}
+var units = []
+var fauna = []
+var scenes = {}
+var stocks = {"metal": 95.0, "food": 45.0, "water": 45.0, "oxygen": 55.0}
+var hour = 6
+var speed = 1.0
+var clock = 0.0
+var next_id = 0
+var power = 0
+var demand = 0
+var last_birth = -72
+var build_mode = ""
+var selected = -1
+var seed_value = 0
+var camera_pivot: Node3D
+var camera: Camera3D
+var sun: DirectionalLight3D
+var world: Node3D
+var cursor: MeshInstance3D
+var stock_label: Label
+var status_label: Label
+var inspect_label: Label
+var log_label: Label
+var build_buttons = {}
+var events = []
+
+func _ready():
+	rng.randomize()
+	seed_value = rng.randi()
+	rng.seed = seed_value
+	world = Node3D.new()
+	add_child(world)
+	grid.region = Rect2i(-RADIUS, -RADIUS, RADIUS * 2 + 1, RADIUS * 2 + 1)
+	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
+	grid.update()
+	setup_view()
+	generate_land()
+	place_building(Vector2i(0, 0), "core", true)
+	place_building(Vector2i(-2, 0), "home", true)
+	place_building(Vector2i(2, 0), "solar", true)
+	place_building(Vector2i(0, -2), "water", true)
+	place_building(Vector2i(0, 2), "oxygen", true)
+	place_building(Vector2i(-2, 2), "farm", true)
+	var ship = make_model("space/craft_cargoA.glb", 3.5, Color("b9c9d1"))
+	ship.position = position_of(Vector2i(-3, -3))
+	grid.set_point_solid(Vector2i(-3, -3), true)
+	var rover = make_model("alien/Rover_1.gltf", 2.7, Color("cbb38b"))
+	rover.position = position_of(Vector2i(2, 2))
+	grid.set_point_solid(Vector2i(2, 2), true)
+	for i in range(5):
+		spawn_human(Vector2i(i - 2, -1), i % 2 == 0, false, [])
+	for i in range(4):
+		spawn_alien(Vector2i(rng.randi_range(-10, 10), rng.randi_range(-10, 10)))
+	power = 15
+	demand = 7
+	setup_ui()
+	message("A nave pousou. Cinco colonos, um novo mundo.")
+	refresh_ui()
+
+func setup_view():
+	var env = WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_COLOR
+	env.environment.background_color = Color("172332")
+	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.environment.ambient_light_color = Color("d4e3ff")
+	env.environment.ambient_light_energy = 0.65
+	add_child(env)
+	sun = DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-52, -35, 0)
+	sun.light_color = Color("ffe3c3")
+	sun.light_energy = 1.2
+	sun.shadow_enabled = true
+	add_child(sun)
+	camera_pivot = Node3D.new()
+	add_child(camera_pivot)
+	camera_pivot.rotation_degrees.y = 40
+	camera = Camera3D.new()
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 36
+	camera.position = Vector3(0, 30, 34)
+	camera.rotation_degrees.x = -41.4
+	camera_pivot.add_child(camera)
+	camera.current = true
+	cursor = MeshInstance3D.new()
+	var tile = BoxMesh.new()
+	tile.size = Vector3(CELL - 0.12, 0.05, CELL - 0.12)
+	cursor.mesh = tile
+	var mat = StandardMaterial3D.new()
+	mat.albedo_color = Color(0.3, 1, 0.6, 0.35)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cursor.material_override = mat
+	cursor.visible = false
+	add_child(cursor)
+
+func primitive(size: Vector3, color: Color, parent: Node3D) -> MeshInstance3D:
+	var m = MeshInstance3D.new()
+	var box = BoxMesh.new()
+	box.size = size
+	m.mesh = box
+	var material = StandardMaterial3D.new()
+	material.albedo_color = color
+	material.roughness = 0.92
+	m.material_override = material
+	parent.add_child(m)
+	return m
+
+func generate_land():
+	var ground = primitive(Vector3(104, 0.5, 104), Color("8d6657"), world)
+	ground.position.y = -0.27
+	var noise = FastNoiseLite.new()
+	noise.seed = seed_value
+	noise.frequency = 0.085
+	var mesh = MultiMesh.new()
+	mesh.transform_format = MultiMesh.TRANSFORM_3D
+	mesh.use_colors = true
+	var tile = BoxMesh.new()
+	tile.size = Vector3(CELL - 0.025, 0.06, CELL - 0.025)
+	mesh.mesh = tile
+	mesh.instance_count = (RADIUS * 2 + 1) * (RADIUS * 2 + 1)
+	var idx = 0
+	for x in range(-RADIUS, RADIUS + 1):
+		for z in range(-RADIUS, RADIUS + 1):
+			var p = Vector2i(x, z)
+			mesh.set_instance_transform(idx, Transform3D(Basis.IDENTITY, position_of(p) + Vector3(0, -0.03, 0)))
+			var n = (noise.get_noise_2d(x * CELL, z * CELL) + 1.0) * 0.5
+			mesh.set_instance_color(idx, Color("725248").lerp(Color("bb8b6e"), n))
+			idx += 1
+			if maxi(absi(x), absi(z)) < 4 or p == Vector2i(4, 1):
+				continue
+			var chance = rng.randf()
+			if chance < 0.035:
+				var model = make_model("space/rock_crystals.glb", 2.2, Color("91cee0"))
+				model.position = position_of(p)
+				deposits[p] = {"amount": rng.randi_range(55, 120), "node": model}
+				grid.set_point_solid(p, true)
+			elif chance < 0.09:
+				var path = "alien/Rock_1.gltf" if chance < 0.07 else "alien/Tree_Spiral_1.gltf"
+				var model = make_model(path, rng.randf_range(1.0, 2.8), Color("ae776e"))
+				model.position = position_of(p)
+				model.rotation.y = rng.randf_range(0, TAU)
+				grid.set_point_solid(p, true)
+	var terrain = MultiMeshInstance3D.new()
+	terrain.multimesh = mesh
+	var material = StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.roughness = 1
+	terrain.material_override = material
+	world.add_child(terrain)
+	# Guarantee a nearby ore deposit in every seed.
+	var ore = Vector2i(4, 1)
+	if not grid.is_point_solid(ore):
+		var model = make_model("space/rock_crystals.glb", 2.2, Color("91cee0"))
+		model.position = position_of(ore)
+		deposits[ore] = {"amount": 100, "node": model}
+		grid.set_point_solid(ore, true)
+
+func make_model(path: String, width: float, color: Color, human: bool = false) -> Node3D:
+	var holder = Node3D.new()
+	world.add_child(holder)
+	var full = "res://assets/" + path
+	if ResourceLoader.exists(full):
+		if not scenes.has(full):
+			scenes[full] = load(full)
+		var model = scenes[full].instantiate() as Node3D
+		if model != null:
+			holder.add_child(model)
+			var bounds = mesh_bounds(model, holder)
+			var extent = bounds.size.y if human else maxf(bounds.size.x, bounds.size.z)
+			if extent > 0.001:
+				var factor = width / extent
+				model.scale *= factor
+				model.position -= Vector3(bounds.get_center().x, bounds.position.y, bounds.get_center().z) * factor
+			return holder
+	var height = width if human else width * 0.6
+	var m = primitive(Vector3(width * (0.5 if human else 1.0), height, width * (0.4 if human else 1.0)), color, holder)
+	m.position.y = height * 0.5
+	if human:
+		var head = primitive(Vector3.ONE * width * 0.34, Color("d7a67e"), holder)
+		head.position.y = height
+	return holder
+
+func mesh_bounds(node: Node, relative: Node3D) -> AABB:
+	var result = AABB()
+	var found = false
+	var instance = node as MeshInstance3D
+	if instance != null and instance.mesh != null:
+		result = (relative.global_transform.affine_inverse() * instance.global_transform) * instance.get_aabb()
+		found = true
+	for child in node.get_children():
+		var b = mesh_bounds(child, relative)
+		if b.size.length_squared() > 0.000001:
+			result = result.merge(b) if found else b
+			found = true
+	return result
+
+func position_of(p: Vector2i) -> Vector3:
+	return Vector3(p.x * CELL, 0, p.y * CELL)
+
+func cell_of(p: Vector3) -> Vector2i:
+	return Vector2i(roundi(p.x / CELL), roundi(p.z / CELL))
+
+func free_cell(p: Vector2i) -> bool:
+	return grid.region.has_point(p) and not grid.is_point_solid(p)
+
+func nearest_free(p: Vector2i) -> Vector2i:
+	if free_cell(p):
+		return p
+	for radius in range(1, 5):
+		for x in range(-radius, radius + 1):
+			for z in range(-radius, radius + 1):
+				var q = p + Vector2i(x, z)
+				if free_cell(q):
+					return q
+	return Vector2i(0, 1)
+
+func ore_near(p: Vector2i) -> Vector2i:
+	for q in deposits:
+		if p.distance_to(q) <= 2.5 and deposits[q].amount > 0:
+			return q
+	return Vector2i(999, 999)
+
+func can_build(p: Vector2i, kind: String) -> bool:
+	if not free_cell(p) or stocks.metal < BUILD[kind][1]:
+		return false
+	if kind == "mine" and not deposits.has(ore_near(p)):
+		return false
+	for u in units:
+		if cell_of(u.node.position) == p:
+			return false
+	return true
+
+func place_building(p: Vector2i, kind: String, initial: bool = false):
+	if not initial and not can_build(p, kind):
+		message("Local inválido, metal insuficiente ou minério distante.")
+		return
+	var data = BUILD[kind]
+	var model = make_model(data[2], 3.35 if kind != "solar" else 2.9, data[3])
+	model.position = position_of(p)
+	buildings[p] = {"kind": kind, "node": model}
+	grid.set_point_solid(p, true)
+	if not initial:
+		stocks.metal -= data[1]
+		for u in units:
+			u.path.clear()
+			u.target = ""
+		message(data[0] + " construída.")
+		refresh_ui()
+
+func count_kind(kind: String) -> int:
+	var count = 0
+	for b in buildings.values():
+		if b.kind == kind:
+			count += 1
+	return count
+
+func target_for(kind: String, from: Vector2i) -> Vector2i:
+	var best = nearest_free(from)
+	var dist = INF
+	for p in buildings:
+		if buildings[p].kind != kind:
+			continue
+		for off in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+			var q = p + off
+			if free_cell(q) and from.distance_to(q) < dist:
+				var route = grid.get_id_path(nearest_free(from), q)
+				if not route.is_empty():
+					best = q
+					dist = from.distance_to(q)
+	return best
+
+func spawn_human(p: Vector2i, female: bool, child: bool, parents: Array):
+	next_id += 1
+	var sex = "female" if female else "male"
+	var letter = ["a", "b", "c"][rng.randi_range(0, 2)]
+	for parent in parents:
+		if parent.female == female:
+			letter = parent.variant
+	var model = make_model("human/character-" + sex + "-" + letter + ".glb", 0.95 if child else 1.65, Color("c3a8da") if female else Color("a6c6e2"), true)
+	model.position = position_of(nearest_free(p))
+	var names = ["Lia", "Mara", "Nina", "Iris", "Luna"] if female else ["Alex", "Caio", "Noah", "Davi", "Theo"]
+	var u = {"id": next_id, "name": names[rng.randi_range(0, names.size() - 1)] + " " + str(next_id), "node": model, "female": female, "variant": letter, "child": child, "born": hour if child else hour - 24 * 20, "parents": [], "food": 90.0, "water": 90.0, "rest": 85.0, "health": 100.0, "path": [], "target": "", "partner": -1, "bond": 0, "job": ["farm", "water", "oxygen", "mine", "solar"][next_id % 5]}
+	for parent in parents:
+		u.parents.append(parent.id)
+	units.append(u)
+	play_anim(model, "idle")
+
+func spawn_alien(p: Vector2i):
+	var model = make_model("alien/Enemy_ExtraSmall.gltf", 1.25, Color("a3ce70"))
+	model.position = position_of(nearest_free(p)) + Vector3(0, 0.5, 0)
+	fauna.append({"node": model, "goal": model.position, "wait": rng.randf_range(0.5, 2.5), "born": hour, "female": fauna.size() % 2 == 0, "last_birth": hour})
+	play_anim(model, "Flying_Idle")
+
+func play_anim(model: Node3D, name: String):
+	var list = model.find_children("*", "AnimationPlayer", true, false)
+	if list.is_empty():
+		return
+	var player = list[0] as AnimationPlayer
+	if player.has_animation(name) and player.current_animation != name:
+		player.get_animation(name).loop_mode = Animation.LOOP_LINEAR
+		player.play(name, 0.18)
+
+func plan(u: Dictionary, task: String, dest: Vector2i):
+	var start = nearest_free(cell_of(u.node.position))
+	u.path = Array(grid.get_id_path(start, nearest_free(dest)))
+	if not u.path.is_empty():
+		u.path.pop_front()
+	u.target = task
+
+func choose_task(u: Dictionary):
+	var p = cell_of(u.node.position)
+	if u.water < 55 and stocks.water >= 2:
+		plan(u, "Beber", target_for("water", p))
+	elif u.food < 55 and stocks.food >= 2:
+		plan(u, "Comer", target_for("farm", p))
+	elif u.rest < 40 and count_kind("home") > 0:
+		plan(u, "Dormir", target_for("home", p))
+	elif u.child:
+		plan(u, "Brincar", nearest_free(Vector2i(rng.randi_range(-3, 3), rng.randi_range(-3, 3))))
+	else:
+		var job = u.job if count_kind(u.job) > 0 else "core"
+		plan(u, "Trabalhar: " + BUILD[job][0], target_for(job, p))
+
+func walk_units(delta: float):
+	for u in units:
+		if u.path.is_empty():
+			play_anim(u.node, "idle")
+			continue
+		var dest = position_of(u.path[0])
+		var dir = dest - u.node.position
+		if dir.length() < 0.08:
+			u.node.position = dest
+			u.path.pop_front()
+		else:
+			u.node.rotation.y = lerp_angle(u.node.rotation.y, atan2(dir.x, dir.z), minf(delta * 8, 1))
+			u.node.position = u.node.position.move_toward(dest, 3.1 * delta * speed)
+			play_anim(u.node, "walk")
+	for a in fauna:
+		a.wait -= delta * speed
+		if a.wait <= 0:
+			var current = cell_of(a.node.position)
+			var p = nearest_free(current + Vector2i(rng.randi_range(-3, 3), rng.randi_range(-3, 3)))
+			a.goal = position_of(p) + Vector3(0, 0.65, 0)
+			a.wait = rng.randf_range(3, 7)
+		var dir = a.goal - a.node.position
+		if dir.length() > 0.1:
+			a.node.rotation.y = atan2(dir.x, dir.z)
+			a.node.position = a.node.position.move_toward(a.goal, 1.8 * delta * speed)
+
+func simulate_hour():
+	hour += 1
+	power = count_kind("solar") * (12 if hour % DAY >= 6 and hour % DAY < 18 else 5) + 3
+	demand = count_kind("water") * 2 + count_kind("oxygen") * 2 + count_kind("farm") * 3 + count_kind("mine") * 2
+	var efficiency = minf(1.0, float(power) / maxf(1.0, demand))
+	stocks.water = clampf(stocks.water + count_kind("water") * 1.5 * efficiency, 0, 200)
+	stocks.oxygen = clampf(stocks.oxygen + count_kind("oxygen") * 2.0 * efficiency - units.size() * 0.23, 0, 200)
+	stocks.food = clampf(stocks.food + count_kind("farm") * 0.9 * efficiency, 0, 200)
+	for p in buildings:
+		if buildings[p].kind == "mine":
+			var ore = ore_near(p)
+			if deposits.has(ore):
+				var extracted = minf(deposits[ore].amount, 1.6 * efficiency)
+				deposits[ore].amount -= extracted
+				stocks.metal += extracted
+				if deposits[ore].amount <= 0.01:
+					deposits[ore].node.queue_free()
+					deposits.erase(ore)
+					grid.set_point_solid(ore, false)
+					message("Uma jazida foi esgotada.")
+	var dead = []
+	for u in units:
+		u.food = maxf(0, u.food - 1.6)
+		u.water = maxf(0, u.water - 2.1)
+		u.rest = maxf(0, u.rest - 2.0)
+		if u.path.is_empty():
+			if u.target == "Comer" and stocks.food >= 2:
+				stocks.food -= 2
+				u.food = minf(100, u.food + 60)
+				choose_task(u)
+			elif u.target == "Beber" and stocks.water >= 2:
+				stocks.water -= 2
+				u.water = minf(100, u.water + 65)
+				choose_task(u)
+			elif u.target == "Dormir":
+				u.rest = minf(100, u.rest + 18)
+				if u.rest >= 85:
+					choose_task(u)
+			else:
+				choose_task(u)
+		if stocks.oxygen <= 0 or minf(u.food, u.water) <= 0:
+			u.health -= 5
+		else:
+			u.health = minf(100, u.health + 0.5)
+		if u.health <= 0:
+			dead.append(u)
+		elif u.child and hour - u.born >= 72:
+			u.child = false
+			u.node.scale *= 1.65 / 0.95
+			message(u.name + " chegou à idade adulta.")
+	for u in dead:
+		message(u.name + " não sobreviveu.")
+		u.node.queue_free()
+		units.erase(u)
+	update_families()
+	update_fauna()
+	refresh_ui()
+
+func update_families():
+	# Abstract consent/compatibility prototype: adults form autonomous exclusive pairs.
+	for u in units:
+		if u.child or u.health < 80:
+			continue
+		if u.partner != -1 and not units.any(func(v): return v.id == u.partner):
+			u.partner = -1
+			u.bond = 0
+		if u.partner == -1 and hour >= 24:
+			for v in units:
+				if v.child or v.partner != -1 or v.female == u.female or v.health < 80:
+					continue
+				if v.id in u.parents or u.id in v.parents or u.parents.any(func(id): return id in v.parents):
+					continue
+				u.partner = v.id
+				v.partner = u.id
+				message(u.name + " e " + v.name + " formaram um casal.")
+				break
+		if u.partner != -1 and u.food > 45 and u.water > 45:
+			u.bond += 1
+	if hour - last_birth < 72 or units.size() >= count_kind("home") * 6 or stocks.food < 30 or stocks.water < 30 or stocks.oxygen < 30:
+		return
+	for u in units:
+		if u.child or not u.female or u.bond < 48 or u.health < 80:
+			continue
+		for v in units:
+			if v.id == u.partner and v.bond >= 48 and v.health > 80:
+				spawn_human(cell_of(u.node.position), rng.randf() < 0.5, true, [u, v])
+				stocks.food -= 5
+				stocks.water -= 5
+				last_birth = hour
+				message("Nasceu " + units.back().name + "! A colônia cresceu.")
+				return
+
+func update_fauna():
+	# Minimal alien population loop; food chains are intentionally deferred.
+	if fauna.size() >= 20 or hour % 24 != 0:
+		return
+	for a in fauna:
+		if not a.female or hour - a.born < 48 or hour - a.last_birth < 96:
+			continue
+		for b in fauna:
+			if not b.female and hour - b.born >= 48 and a.node.position.distance_to(b.node.position) < 16:
+				spawn_alien(cell_of(a.node.position))
+				a.last_birth = hour
+				message("Uma criatura alienígena nasceu.")
+				return
+
+func setup_ui():
+	var canvas = CanvasLayer.new()
+	add_child(canvas)
+	var root = Control.new()
+	canvas.add_child(root)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var theme = Theme.new()
+	theme.default_font_size = 17
+	var panel_style = StyleBoxFlat.new()
+	panel_style.bg_color = Color(0.055, 0.085, 0.13, 0.94)
+	panel_style.border_color = Color("4a7585")
+	panel_style.set_border_width_all(1)
+	panel_style.set_corner_radius_all(9)
+	panel_style.content_margin_left = 14
+	panel_style.content_margin_right = 14
+	panel_style.content_margin_top = 10
+	panel_style.content_margin_bottom = 10
+	theme.set_stylebox("panel", "PanelContainer", panel_style)
+	root.theme = theme
+	var top = PanelContainer.new()
+	root.add_child(top)
+	top.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	top.offset_left = 12
+	top.offset_right = -12
+	top.offset_top = 12
+	var top_row = HBoxContainer.new()
+	top.add_child(top_row)
+	var heading = Label.new()
+	heading.text = "GENESIS  /  COLONY"
+	heading.modulate = Color("a4e7df")
+	top_row.add_child(heading)
+	stock_label = Label.new()
+	stock_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stock_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	top_row.add_child(stock_label)
+	for s in [0, 1, 2, 4]:
+		var button = Button.new()
+		button.text = "II" if s == 0 else str(s) + "x"
+		button.pressed.connect(set_speed.bind(float(s)))
+		top_row.add_child(button)
+	var info = PanelContainer.new()
+	root.add_child(info)
+	info.position = Vector2(12, 78)
+	info.custom_minimum_size.x = 270
+	var details = VBoxContainer.new()
+	info.add_child(details)
+	status_label = Label.new()
+	details.add_child(status_label)
+	inspect_label = Label.new()
+	inspect_label.custom_minimum_size.x = 245
+	details.add_child(inspect_label)
+	var log_panel = PanelContainer.new()
+	root.add_child(log_panel)
+	log_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	log_panel.offset_left = -310
+	log_panel.offset_right = -12
+	log_panel.offset_top = 78
+	log_label = Label.new()
+	log_label.custom_minimum_size.x = 268
+	log_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	log_panel.add_child(log_label)
+	var bottom = PanelContainer.new()
+	root.add_child(bottom)
+	bottom.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	bottom.offset_left = 12
+	bottom.offset_right = -12
+	bottom.offset_bottom = -12
+	bottom.offset_top = -114
+	var column = VBoxContainer.new()
+	bottom.add_child(column)
+	var bar = HBoxContainer.new()
+	column.add_child(bar)
+	for kind in BUILD:
+		if kind == "core":
+			continue
+		var b = Button.new()
+		b.text = "%s\n%d metal" % [BUILD[kind][0], BUILD[kind][1]]
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.toggle_mode = true
+		b.pressed.connect(select_build.bind(kind))
+		bar.add_child(b)
+		build_buttons[kind] = b
+	var hint = Label.new()
+	hint.text = "WASD / setas: câmera  •  Q/E: girar  •  roda: zoom  •  clique: construir ou selecionar  •  Esc / botão direito: cancelar"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.modulate = Color("afc2d4")
+	column.add_child(hint)
+
+func set_speed(value: float):
+	speed = value
+	refresh_ui()
+
+func select_build(kind: String):
+	build_mode = "" if build_mode == kind else kind
+	for k in build_buttons:
+		build_buttons[k].set_pressed_no_signal(k == build_mode)
+
+func message(value: String):
+	events.push_front(value)
+	if events.size() > 4:
+		events.pop_back()
+	if is_instance_valid(log_label):
+		log_label.text = "REGISTRO\n" + "\n\n".join(PackedStringArray(events))
+
+func refresh_ui():
+	if not is_instance_valid(stock_label):
+		return
+	stock_label.text = "Metal %d  |  Comida %d  |  Água %d  |  O2 %d" % [int(stocks.metal), int(stocks.food), int(stocks.water), int(stocks.oxygen)]
+	status_label.text = "DIA %02d  /  %02d:00  /  %sx\nPopulação: %d / %d\nEnergia: %d / %d\nConstruções: %d  |  Fauna: %d\nSemente: %d" % [int(hour / DAY) + 1, hour % DAY, str(speed), units.size(), count_kind("home") * 6, power, demand, buildings.size(), fauna.size(), seed_value]
+	inspect_label.text = "\nSelecione um colono.\nConstrua junto às jazidas."
+	for u in units:
+		if u.id == selected:
+			var partner_name = "Sem parceiro"
+			for v in units:
+				if v.id == u.partner:
+					partner_name = v.name
+			inspect_label.text = "\n%s  •  %s\n%s\nSaciedade: %d%%\nHidratação: %d%%\nDescanso: %d%%\nSaúde: %d%%\nPar: %s" % [u.name, "Criança" if u.child else "Adulto", u.target, int(u.food), int(u.water), int(u.rest), int(u.health), partner_name]
+			break
+
+func mouse_ground() -> Vector3:
+	var screen = get_viewport().get_mouse_position()
+	var origin = camera.project_ray_origin(screen)
+	var direction = camera.project_ray_normal(screen)
+	return origin + direction * (-origin.y / direction.y)
+
+func _unhandled_input(event):
+	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		if build_mode != "":
+			select_build(build_mode)
+		else:
+			selected = -1
+			refresh_ui()
+	if event is InputEventMouseButton and event.pressed:
+		match event.button_index:
+			MOUSE_BUTTON_WHEEL_UP:
+				camera.size = maxf(12, camera.size * 0.9)
+			MOUSE_BUTTON_WHEEL_DOWN:
+				camera.size = minf(90, camera.size / 0.9)
+			MOUSE_BUTTON_RIGHT:
+				if build_mode != "":
+					select_build(build_mode)
+			MOUSE_BUTTON_LEFT:
+				var p = mouse_ground()
+				if build_mode != "":
+					place_building(cell_of(p), build_mode)
+				else:
+					var best = 2.0
+					selected = -1
+					for u in units:
+						var d = p.distance_to(u.node.position)
+						if d < best:
+							selected = u.id
+							best = d
+					refresh_ui()
+
+func _process(delta):
+	var move = Vector3.ZERO
+	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
+		move.z -= 1
+	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN):
+		move.z += 1
+	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT):
+		move.x -= 1
+	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
+		move.x += 1
+	camera_pivot.position += move.normalized().rotated(Vector3.UP, camera_pivot.rotation.y) * delta * camera.size * 0.65
+	camera_pivot.position.x = clampf(camera_pivot.position.x, -48, 48)
+	camera_pivot.position.z = clampf(camera_pivot.position.z, -48, 48)
+	if Input.is_physical_key_pressed(KEY_Q):
+		camera_pivot.rotation.y += delta
+	if Input.is_physical_key_pressed(KEY_E):
+		camera_pivot.rotation.y -= delta
+	cursor.visible = build_mode != ""
+	if cursor.visible:
+		var p = cell_of(mouse_ground())
+		cursor.position = position_of(p) + Vector3(0, 0.08, 0)
+		cursor.material_override.albedo_color = Color(0.3, 1, 0.6, 0.4) if can_build(p, build_mode) else Color(1, 0.25, 0.2, 0.45)
+	if speed == 0:
+		return
+	walk_units(delta)
+	clock += delta * speed
+	while clock >= 1.0:
+		clock -= 1.0
+		simulate_hour()
+	var daylight = sin(float(hour % DAY) / DAY * TAU - PI * 0.5) * 0.5 + 0.5
+	sun.light_energy = lerpf(0.25, 1.2, daylight)
