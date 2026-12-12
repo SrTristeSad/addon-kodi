@@ -1,0 +1,275 @@
+extends RefCounted
+## Hour-based job scheduler. Reservations live on colonists, so dead colonists
+## cannot leave stale locks. Cargo is credited only at the command center.
+const NONE = Vector2i(999, 999)
+const DIRECTIONS = [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]
+const JOBS = {"farm": ["food", 4.0], "water": ["water", 5.0], "oxygen": ["oxygen", 4.5], "mine": ["metal", 3.0]}
+const NAMES = {"food": "comida", "water": "água", "oxygen": "O2", "metal": "metal"}
+var colony
+var delivered = {"food": 0.0, "water": 0.0, "metal": 0.0}
+var oxygen_generated = 0.0
+
+func attach(owner: Node3D):
+	colony = owner
+
+func init_unit(u: Dictionary):
+	u.merge({"task": "idle", "site": NONE, "destination": NONE, "work_hours": 0, "cargo_kind": "", "cargo_amount": 0.0, "cargo_node": null, "preference": "auto"}, true)
+
+func access(site: Vector2i, start: Vector2i) -> Dictionary:
+	var best = {}
+	if not colony.free_cell(start):
+		return best
+	for off in DIRECTIONS:
+		var dest: Vector2i = site + off
+		if not colony.free_cell(dest):
+			continue
+		var route = colony.grid.get_id_path(start, dest)
+		if not route.is_empty() and (best.is_empty() or route.size() < best.distance):
+			best = {"site": site, "dest": dest, "distance": route.size()}
+	return best
+
+func reserved(site: Vector2i, task: String, except_id: int = -1) -> int:
+	var count = 0
+	for u in colony.units:
+		if u.id != except_id and u.health > 0 and u.task == task and u.site == site:
+			count += 1
+	return count
+
+func best_access(kind: String, u: Dictionary, task: String = "", capacity: int = 0) -> Dictionary:
+	var best = {}
+	var start = colony.cell_of(u.node.position)
+	for p in colony.buildings:
+		if colony.buildings[p].kind != kind:
+			continue
+		if capacity > 0 and reserved(p, task, u.id) >= capacity:
+			continue
+		var candidate = access(p, start)
+		if not candidate.is_empty() and (best.is_empty() or candidate.distance < best.distance):
+			best = candidate
+	return best
+
+func route_to(u: Dictionary, task: String, label: String, dest: Vector2i, site: Vector2i = NONE) -> bool:
+	var start = colony.cell_of(u.node.position)
+	if not colony.free_cell(start) or not colony.free_cell(dest):
+		return false
+	var route = colony.grid.get_id_path(start, dest)
+	if route.is_empty():
+		return false
+	u.path = Array(route)
+	if u.node.position.distance_to(colony.position_of(start)) < 0.05:
+		u.path.pop_front()
+	u.task = task
+	u.target = label
+	u.destination = dest
+	u.site = site
+	u.work_hours = 0
+	return true
+
+func arrived(u: Dictionary) -> bool:
+	return u.destination != NONE and u.path.is_empty() and u.node.position.distance_to(colony.position_of(u.destination)) < 0.1
+
+func idle(u: Dictionary):
+	u.path.clear()
+	u.task = "idle"
+	u.target = "Aguardando tarefa"
+	u.site = NONE
+	u.destination = NONE
+	u.work_hours = 0
+
+func need(u: Dictionary, critical: bool, allow_rest: bool = true) -> bool:
+	var limit = 28.0 if critical else 56.0
+	var rest_limit = 18.0 if critical else 43.0
+	# Drinks and meals are collected at the central stockpile, not at machines.
+	var choices = []
+	if u.water < limit and colony.stocks.water >= 2:
+		choices.append([u.water, "drink", "Beber"])
+	if u.food < limit and colony.stocks.food >= 2:
+		choices.append([u.food, "eat", "Comer"])
+	choices.sort_custom(func(a, b): return a[0] < b[0])
+	if not choices.is_empty():
+		var target = best_access("core", u)
+		if not target.is_empty() and route_to(u, choices[0][1], choices[0][2], target.dest, target.site):
+			return true
+	if allow_rest and u.rest < rest_limit:
+		var home = best_access("home", u, "sleep", 6)
+		if not home.is_empty() and route_to(u, "sleep", "Dormir", home.dest, home.site):
+			return true
+		# An exhausted colonist can rest outside when beds are full/unreachable.
+		return route_to(u, "rest", "Descansar sem cama", colony.cell_of(u.node.position))
+	return false
+
+func sync_cargo(u: Dictionary):
+	if u.cargo_amount > 0.001:
+		if not is_instance_valid(u.cargo_node):
+			var crate = colony.make_model("alien/Pickup_Crate.gltf", 0.48, Color("b9a176"))
+			crate.reparent(u.node, false)
+			crate.position = Vector3(0, 0.65, 0.52)
+			u.cargo_node = crate
+		u.cargo_node.visible = true
+	elif is_instance_valid(u.cargo_node):
+		u.cargo_node.visible = false
+
+func deliver(u: Dictionary) -> bool:
+	if u.cargo_amount <= 0.001:
+		return false
+	var target = best_access("core", u)
+	if target.is_empty():
+		return false
+	return route_to(u, "deliver", "Transportar " + NAMES[u.cargo_kind], target.dest, target.site)
+
+func job_score(kind: String, u: Dictionary, distance: int) -> float:
+	var stock: String = JOBS[kind][0]
+	var value = float(colony.stocks[stock])
+	var population = maxf(1.0, colony.units.size())
+	var goal = 38.0 + population * (8.0 if kind == "oxygen" else 5.0)
+	if kind == "mine":
+		goal = 100.0
+	if value >= (180.0 if kind == "mine" else minf(180.0, goal * 1.55)):
+		return -INF
+	var score = 28.0 + (goal - value) * (1.6 if kind == "oxygen" else 1.0)
+	if kind != "mine" and value < 20:
+		score += 65.0
+	if kind == "mine" and value < 25:
+		score += 18.0
+	if u.preference == kind:
+		score += 25.0
+	elif u.preference == "auto" and u.job == kind:
+		score += 8.0
+	# Cargo en route reduces redundant assignments; a reserved machine is exclusive.
+	for other in colony.units:
+		if other.id != u.id and other.cargo_kind == stock:
+			score -= other.cargo_amount * 1.5
+	return score - distance * 1.4
+
+func choose(u: Dictionary):
+	idle(u)
+	if u.health <= 0:
+		return
+	if need(u, true):
+		return
+	if u.cargo_amount > 0.001:
+		if not deliver(u):
+			u.target = "Sem rota ao estoque"
+		return
+	if need(u, false):
+		return
+	if u.child:
+		var p = colony.nearest_free(Vector2i(colony.rng.randi_range(-3, 3), colony.rng.randi_range(-3, 3)))
+		route_to(u, "play", "Brincar", p)
+		return
+	var best = {}
+	var score = -INF
+	var start = colony.cell_of(u.node.position)
+	for p in colony.buildings:
+		var kind: String = colony.buildings[p].kind
+		if not JOBS.has(kind) or reserved(p, "work", u.id) > 0:
+			continue
+		if kind == "mine" and not colony.deposits.has(colony.ore_near(p)):
+			continue
+		var candidate = access(p, start)
+		if candidate.is_empty():
+			continue
+		var s = job_score(kind, u, candidate.distance)
+		if s > score:
+			score = s
+			best = candidate
+	if not best.is_empty():
+		var kind: String = colony.buildings[best.site].kind
+		route_to(u, "work", "Trabalhar: " + colony.BUILD[kind][0], best.dest, best.site)
+
+func tick(u: Dictionary, efficiency: float):
+	if u.task == "idle":
+		choose(u)
+		return
+	# Urgent personal needs interrupt jobs and deliveries without deleting cargo.
+	if u.task in ["work", "deliver", "play"] and need(u, true):
+		return
+	if u.task in ["sleep", "rest"] and minf(u.food, u.water) < 18 and need(u, true, false):
+		return
+	if not arrived(u):
+		if u.path.is_empty():
+			choose(u)
+		return
+	match u.task:
+		"eat":
+			if colony.stocks.food >= 2:
+				colony.stocks.food -= 2
+				u.food = minf(100, u.food + 60)
+			choose(u)
+		"drink":
+			if colony.stocks.water >= 2:
+				colony.stocks.water -= 2
+				u.water = minf(100, u.water + 65)
+			choose(u)
+		"sleep", "rest":
+			u.rest = minf(100, u.rest + (20.0 if u.task == "sleep" else 8.0))
+			if u.rest >= 88:
+				choose(u)
+		"deliver":
+			if colony.buildings.has(u.site) and colony.buildings[u.site].kind == "core" and u.cargo_amount > 0.001:
+				colony.stocks[u.cargo_kind] += u.cargo_amount
+				delivered[u.cargo_kind] += u.cargo_amount
+				u.cargo_amount = 0.0
+				u.cargo_kind = ""
+				sync_cargo(u)
+			choose(u)
+		"work":
+			work(u, efficiency)
+		"play":
+			choose(u)
+
+func work(u: Dictionary, efficiency: float):
+	if not colony.buildings.has(u.site) or u.child:
+		choose(u)
+		return
+	var kind: String = colony.buildings[u.site].kind
+	if not JOBS.has(kind) or reserved(u.site, "work", u.id) > 0:
+		choose(u)
+		return
+	var product: String = JOBS[kind][0]
+	var output = float(JOBS[kind][1]) * clampf(efficiency, 0, 1)
+	if kind == "mine":
+		var ore = colony.ore_near(u.site)
+		if not colony.deposits.has(ore):
+			choose(u)
+			return
+		output = minf(output, colony.deposits[ore].amount)
+		colony.deposits[ore].amount -= output
+		if colony.deposits[ore].amount <= 0.001:
+			colony.deposits[ore].node.queue_free()
+			colony.deposits.erase(ore)
+			colony.grid.set_point_solid(ore, false)
+			colony.message("Uma jazida foi esgotada.")
+	if product == "oxygen":
+		# Oxygen enters the colony life-support network; no crate is required.
+		var added = minf(output, maxf(0, 200.0 - colony.stocks.oxygen))
+		colony.stocks.oxygen += added
+		oxygen_generated += added
+	else:
+		u.cargo_kind = product
+		u.cargo_amount += output
+		sync_cargo(u)
+	u.work_hours += 1
+	if u.work_hours >= (4 if product == "oxygen" else 2):
+		choose(u)
+
+func on_construction(cell: Vector2i):
+	for u in colony.units:
+		if cell == u.destination or cell in u.path:
+			choose(u)
+
+func staffed_count() -> int:
+	var count = 0
+	for u in colony.units:
+		if u.task == "work" and arrived(u) and u.health > 0:
+			count += 1
+	return count
+
+func animation(u: Dictionary) -> String:
+	if not u.path.is_empty():
+		return "walk"
+	if u.task in ["sleep", "rest"] and arrived(u):
+		return "sit"
+	if u.task == "work" and arrived(u):
+		return "interact-right"
+	return "idle"

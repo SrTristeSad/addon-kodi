@@ -1,4 +1,4 @@
-# Genesis Colony — protótipo 0.1
+# Genesis Colony — protótipo 0.2
 
 Nome provisório. Jogo offline de gerenciamento de uma colônia espacial em 3D. Projeto Godot 4.3+ (GDScript, renderizador Compatibility), pensado para PC. Não requer servidor ou dependências de terceiros.
 
@@ -21,7 +21,7 @@ O script extrai somente os 25 modelos usados/reservados pelo protótipo, textura
 ## Controles
 
 - WASD/setas: mover a câmera; Q/E: girar; roda do mouse: zoom.
-- Clique em um colono para consultar necessidades e parceiro.
+- Clique em um colono para consultar necessidades, parceiro, carga e definir sua prioridade profissional (não é uma ordem obrigatória). Clique numa construção para consultar ocupação e estoque mineral.
 - Clique num botão de construção e depois em uma célula livre. Verde = permitido; vermelho = bloqueado ou sem metal. Mineradoras devem estar perto de cristais.
 - Esc/clique direito: cancelar construção. II/1x/2x/4x: controlar o tempo.
 
@@ -32,15 +32,15 @@ Cinco colonos adultos, um centro de comando, habitação, painel solar, água, o
 ## Sistemas implementados no código
 
 - Grade de construção 25x25 com bloqueios, terreno procedural plano e rota AStarGrid2D.
-- Recursos abstratos, produção automática, consumo, energia solar e ciclo dia/noite.
-- Colonos com prioridades autônomas de comida, água, sono, trabalho e saúde. A produção é automatizada neste protótipo; não depende ainda de presença física de trabalhadores.
+- Recursos abstratos, consumo, energia solar e ciclo dia/noite. Máquinas precisam de um colono adulto no posto, exceto painéis solares.
+- Escalonador de tarefas (`scripts/labor.gd`): prioriza estoques baixos, distância e preferência profissional; reserva um operador por máquina e até seis camas por habitação. Só produz após chegar ao posto. Água, comida e metal são transportados em lotes ao comando; O2 entra diretamente na rede de suporte vital. Necessidades urgentes interrompem trabalho sem perder a carga; entrega retomada após beber/comer/descansar. Crianças não trabalham.
 - Formação simplificada de casais adultos, vínculos, nascimento quando os recursos e moradia permitem, crescimento acelerado e variante visual herdada de um dos pais. A aparência infantil é uma versão reduzida do adulto. Não há genética contínua, gravidez simulada ou velhice nesta versão.
 - Fauna alienígena voadora com deslocamento e reprodução básica limitada a 20 indivíduos. Ainda não há cadeia alimentar, combate ou domesticação.
 - HUD em português, seleção de colonos, registro de eventos e controle de velocidade.
 
 ## Limitações / próxima etapa
 
-Ainda falta validar a execução e o visual no Godot real. O ambiente de autoria não tem o executável do Godot e não consegue baixá-lo. O importador foi executado e a integridade dos arquivos/modelos foi verificada estaticamente. O teste headless está em `tests/smoke.gd` e deve ser executado no computador com Godot. Não há save/load, interiores, animações de trabalho específicas, trajes espaciais adaptados, construção/demolição avançada ou IA social profunda.
+Ainda falta validar a execução e o visual no Godot real. O ambiente de autoria não tem o executável do Godot e não consegue baixá-lo. O importador foi executado e a integridade dos arquivos/modelos foi verificada estaticamente. O teste headless ampliado está em `tests/smoke.gd` e precisa ser executado no computador com Godot: `godot --headless --path . --script tests/smoke.gd`. Verifica construção, reserva, chegada, extração, transporte, preempção por sede, produção sem trabalhadores, saldo não negativo e progressão da simulação. O balanceamento, encaixe visual das caixas e animações ainda precisam de teste real. Não há save/load, interiores, animações de trabalho especializadas (usa interagir/sentar/andar), trajes espaciais adaptados, construção/demolição avançada ou IA social profunda.
 
 ## Créditos
 

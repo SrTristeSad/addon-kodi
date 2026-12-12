@@ -1,5 +1,6 @@
 extends Node3D
 ## Prototype: one simulation tick = one colony hour. All stocks are abstract units.
+const Labor = preload("res://scripts/labor.gd")
 const CELL = 4.0
 const RADIUS = 12
 const DAY = 24
@@ -12,6 +13,7 @@ const BUILD = {
 	"farm": ["Estufa", 20, "space/hangar_roundGlass.glb", Color("78a962")],
 	"mine": ["Mineradora", 18, "space/machine_wireless.glb", Color("b58ca5")],
 }
+var labor = Labor.new()
 var rng = RandomNumberGenerator.new()
 var grid = AStarGrid2D.new()
 var buildings = {}
@@ -29,6 +31,9 @@ var demand = 0
 var last_birth = -72
 var build_mode = ""
 var selected = -1
+var selected_site = Labor.NONE
+var job_picker: OptionButton
+const PREFERENCES = ["auto", "farm", "water", "oxygen", "mine"]
 var seed_value = 0
 var camera_pivot: Node3D
 var camera: Camera3D
@@ -43,6 +48,7 @@ var build_buttons = {}
 var events = []
 
 func _ready():
+	labor.attach(self)
 	rng.randomize()
 	seed_value = rng.randi()
 	rng.seed = seed_value
@@ -69,6 +75,8 @@ func _ready():
 		spawn_human(Vector2i(i - 2, -1), i % 2 == 0, false, [])
 	for i in range(4):
 		spawn_alien(Vector2i(rng.randi_range(-10, 10), rng.randi_range(-10, 10)))
+	for u in units:
+		labor.choose(u)
 	power = 15
 	demand = 7
 	setup_ui()
@@ -244,8 +252,24 @@ func can_build(p: Vector2i, kind: String) -> bool:
 		return false
 	if kind == "mine" and not deposits.has(ore_near(p)):
 		return false
+	var open_sides = 0
+	for off in Labor.DIRECTIONS:
+		if free_cell(p + off):
+			open_sides += 1
+	if open_sides == 0:
+		return false
+	for off in Labor.DIRECTIONS:
+		var neighbor = p + off
+		if buildings.has(neighbor):
+			var exits = 0
+			for d in Labor.DIRECTIONS:
+				var q = neighbor + d
+				if q != p and free_cell(q):
+					exits += 1
+			if exits == 0:
+				return false
 	for u in units:
-		if cell_of(u.node.position) == p:
+		if cell_of(u.node.position) == p or (not u.path.is_empty() and u.path[0] == p):
 			return false
 	return true
 
@@ -260,9 +284,7 @@ func place_building(p: Vector2i, kind: String, initial: bool = false):
 	grid.set_point_solid(p, true)
 	if not initial:
 		stocks.metal -= data[1]
-		for u in units:
-			u.path.clear()
-			u.target = ""
+		labor.on_construction(p)
 		message(data[0] + " construída.")
 		refresh_ui()
 
@@ -272,21 +294,6 @@ func count_kind(kind: String) -> int:
 		if b.kind == kind:
 			count += 1
 	return count
-
-func target_for(kind: String, from: Vector2i) -> Vector2i:
-	var best = nearest_free(from)
-	var dist = INF
-	for p in buildings:
-		if buildings[p].kind != kind:
-			continue
-		for off in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
-			var q = p + off
-			if free_cell(q) and from.distance_to(q) < dist:
-				var route = grid.get_id_path(nearest_free(from), q)
-				if not route.is_empty():
-					best = q
-					dist = from.distance_to(q)
-	return best
 
 func spawn_human(p: Vector2i, female: bool, child: bool, parents: Array):
 	next_id += 1
@@ -301,6 +308,7 @@ func spawn_human(p: Vector2i, female: bool, child: bool, parents: Array):
 	var u = {"id": next_id, "name": names[rng.randi_range(0, names.size() - 1)] + " " + str(next_id), "node": model, "female": female, "variant": letter, "child": child, "born": hour if child else hour - 24 * 20, "parents": [], "food": 90.0, "water": 90.0, "rest": 85.0, "health": 100.0, "path": [], "target": "", "partner": -1, "bond": 0, "job": ["farm", "water", "oxygen", "mine", "solar"][next_id % 5]}
 	for parent in parents:
 		u.parents.append(parent.id)
+	labor.init_unit(u)
 	units.append(u)
 	play_anim(model, "idle")
 
@@ -315,47 +323,33 @@ func play_anim(model: Node3D, name: String):
 	if list.is_empty():
 		return
 	var player = list[0] as AnimationPlayer
+	player.speed_scale = speed
 	if player.has_animation(name) and player.current_animation != name:
 		player.get_animation(name).loop_mode = Animation.LOOP_LINEAR
 		player.play(name, 0.18)
 
-func plan(u: Dictionary, task: String, dest: Vector2i):
-	var start = nearest_free(cell_of(u.node.position))
-	u.path = Array(grid.get_id_path(start, nearest_free(dest)))
-	if not u.path.is_empty():
-		u.path.pop_front()
-	u.target = task
-
-func choose_task(u: Dictionary):
-	var p = cell_of(u.node.position)
-	if u.water < 55 and stocks.water >= 2:
-		plan(u, "Beber", target_for("water", p))
-	elif u.food < 55 and stocks.food >= 2:
-		plan(u, "Comer", target_for("farm", p))
-	elif u.rest < 40 and count_kind("home") > 0:
-		plan(u, "Dormir", target_for("home", p))
-	elif u.child:
-		plan(u, "Brincar", nearest_free(Vector2i(rng.randi_range(-3, 3), rng.randi_range(-3, 3))))
-	else:
-		var job = u.job if count_kind(u.job) > 0 else "core"
-		plan(u, "Trabalhar: " + BUILD[job][0], target_for(job, p))
-
 func walk_units(delta: float):
+	# Delta is simulation time, independent of the UI speed multiplier.
 	for u in units:
-		if u.path.is_empty():
-			play_anim(u.node, "idle")
-			continue
-		var dest = position_of(u.path[0])
-		var dir = dest - u.node.position
-		if dir.length() < 0.08:
-			u.node.position = dest
-			u.path.pop_front()
-		else:
+		var remaining = 6.4 * delta
+		while remaining > 0.0001 and not u.path.is_empty():
+			var dest = position_of(u.path[0])
+			var dir = dest - u.node.position
+			var distance = dir.length()
+			if distance < 0.001:
+				u.node.position = dest
+				u.path.pop_front()
+				continue
 			u.node.rotation.y = lerp_angle(u.node.rotation.y, atan2(dir.x, dir.z), minf(delta * 8, 1))
-			u.node.position = u.node.position.move_toward(dest, 3.1 * delta * speed)
-			play_anim(u.node, "walk")
+			var step = minf(remaining, distance)
+			u.node.position = u.node.position.move_toward(dest, step)
+			remaining -= step
+			if step >= distance - 0.0001:
+				u.node.position = dest
+				u.path.pop_front()
+		play_anim(u.node, labor.animation(u))
 	for a in fauna:
-		a.wait -= delta * speed
+		a.wait -= delta
 		if a.wait <= 0:
 			var current = cell_of(a.node.position)
 			var p = nearest_free(current + Vector2i(rng.randi_range(-3, 3), rng.randi_range(-3, 3)))
@@ -364,48 +358,33 @@ func walk_units(delta: float):
 		var dir = a.goal - a.node.position
 		if dir.length() > 0.1:
 			a.node.rotation.y = atan2(dir.x, dir.z)
-			a.node.position = a.node.position.move_toward(a.goal, 1.8 * delta * speed)
+			a.node.position = a.node.position.move_toward(a.goal, 1.8 * delta)
+
+func advance_simulation(seconds: float):
+	# Split large frames at hour boundaries; fast-forward uses identical rules.
+	var remaining = maxf(0.0, seconds)
+	while remaining > 0.000001:
+		var step = minf(remaining, 1.0 - clock)
+		walk_units(step)
+		clock += step
+		remaining -= step
+		if clock >= 0.999999:
+			clock = 0.0
+			simulate_hour()
 
 func simulate_hour():
 	hour += 1
 	power = count_kind("solar") * (12 if hour % DAY >= 6 and hour % DAY < 18 else 5) + 3
 	demand = count_kind("water") * 2 + count_kind("oxygen") * 2 + count_kind("farm") * 3 + count_kind("mine") * 2
 	var efficiency = minf(1.0, float(power) / maxf(1.0, demand))
-	stocks.water = clampf(stocks.water + count_kind("water") * 1.5 * efficiency, 0, 200)
-	stocks.oxygen = clampf(stocks.oxygen + count_kind("oxygen") * 2.0 * efficiency - units.size() * 0.23, 0, 200)
-	stocks.food = clampf(stocks.food + count_kind("farm") * 0.9 * efficiency, 0, 200)
-	for p in buildings:
-		if buildings[p].kind == "mine":
-			var ore = ore_near(p)
-			if deposits.has(ore):
-				var extracted = minf(deposits[ore].amount, 1.6 * efficiency)
-				deposits[ore].amount -= extracted
-				stocks.metal += extracted
-				if deposits[ore].amount <= 0.01:
-					deposits[ore].node.queue_free()
-					deposits.erase(ore)
-					grid.set_point_solid(ore, false)
-					message("Uma jazida foi esgotada.")
+	# Life support consumes oxygen continuously, but machines require staff.
+	stocks.oxygen = maxf(0.0, stocks.oxygen - units.size() * 0.23)
 	var dead = []
 	for u in units:
 		u.food = maxf(0, u.food - 1.6)
 		u.water = maxf(0, u.water - 2.1)
 		u.rest = maxf(0, u.rest - 2.0)
-		if u.path.is_empty():
-			if u.target == "Comer" and stocks.food >= 2:
-				stocks.food -= 2
-				u.food = minf(100, u.food + 60)
-				choose_task(u)
-			elif u.target == "Beber" and stocks.water >= 2:
-				stocks.water -= 2
-				u.water = minf(100, u.water + 65)
-				choose_task(u)
-			elif u.target == "Dormir":
-				u.rest = minf(100, u.rest + 18)
-				if u.rest >= 85:
-					choose_task(u)
-			else:
-				choose_task(u)
+		labor.tick(u, efficiency)
 		if stocks.oxygen <= 0 or minf(u.food, u.water) <= 0:
 			u.health -= 5
 		else:
@@ -420,6 +399,8 @@ func simulate_hour():
 		message(u.name + " não sobreviveu.")
 		u.node.queue_free()
 		units.erase(u)
+		if selected == u.id:
+			selected = -1
 	update_families()
 	update_fauna()
 	refresh_ui()
@@ -524,6 +505,12 @@ func setup_ui():
 	inspect_label = Label.new()
 	inspect_label.custom_minimum_size.x = 245
 	details.add_child(inspect_label)
+	job_picker = OptionButton.new()
+	for title in ["Prioridade: automática", "Prioridade: agricultura", "Prioridade: água", "Prioridade: oxigênio", "Prioridade: mineração"]:
+		job_picker.add_item(title)
+	job_picker.item_selected.connect(set_job_preference)
+	job_picker.disabled = true
+	details.add_child(job_picker)
 	var log_panel = PanelContainer.new()
 	root.add_child(log_panel)
 	log_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
@@ -563,7 +550,19 @@ func setup_ui():
 
 func set_speed(value: float):
 	speed = value
+	for actor in units + fauna:
+		for player in actor.node.find_children("*", "AnimationPlayer", true, false):
+			player.speed_scale = speed
 	refresh_ui()
+
+func set_job_preference(index: int):
+	for u in units:
+		if u.id == selected and not u.child:
+			u.preference = PREFERENCES[index]
+			if u.task in ["idle", "work"] and u.cargo_amount <= 0.001:
+				labor.choose(u)
+			refresh_ui()
+			return
 
 func select_build(kind: String):
 	build_mode = "" if build_mode == kind else kind
@@ -581,8 +580,22 @@ func refresh_ui():
 	if not is_instance_valid(stock_label):
 		return
 	stock_label.text = "Metal %d  |  Comida %d  |  Água %d  |  O2 %d" % [int(stocks.metal), int(stocks.food), int(stocks.water), int(stocks.oxygen)]
-	status_label.text = "DIA %02d  /  %02d:00  /  %sx\nPopulação: %d / %d\nEnergia: %d / %d\nConstruções: %d  |  Fauna: %d\nSemente: %d" % [int(hour / DAY) + 1, hour % DAY, str(speed), units.size(), count_kind("home") * 6, power, demand, buildings.size(), fauna.size(), seed_value]
-	inspect_label.text = "\nSelecione um colono.\nConstrua junto às jazidas."
+	status_label.text = "DIA %02d  /  %02d:00  /  %sx\nPopulação: %d / %d\nEnergia: %d / %d\nConstruções: %d  |  Fauna: %d\nOperadores no posto: %d\nEntregas: %d M / %d C / %d A\nSemente: %d" % [int(hour / DAY) + 1, hour % DAY, str(speed), units.size(), count_kind("home") * 6, power, demand, buildings.size(), fauna.size(), labor.staffed_count(), int(labor.delivered.metal), int(labor.delivered.food), int(labor.delivered.water), seed_value]
+	inspect_label.text = "\nSelecione um colono ou construção."
+	job_picker.disabled = true
+	if buildings.has(selected_site):
+		var b = buildings[selected_site]
+		var staff = labor.reserved(selected_site, "work")
+		var text = "\n" + BUILD[b.kind][0]
+		if Labor.JOBS.has(b.kind):
+			text += "\nOperador reservado: %d / 1" % staff
+			text += "\nProduz com trabalho e energia."
+		if b.kind == "mine":
+			var ore = ore_near(selected_site)
+			text += "\nMinério restante: %d" % (int(deposits[ore].amount) if deposits.has(ore) else 0)
+		if b.kind == "home":
+			text += "\nCamas ocupadas: %d / 6" % labor.reserved(selected_site, "sleep")
+		inspect_label.text = text
 	for u in units:
 		if u.id == selected:
 			var partner_name = "Sem parceiro"
@@ -590,6 +603,10 @@ func refresh_ui():
 				if v.id == u.partner:
 					partner_name = v.name
 			inspect_label.text = "\n%s  •  %s\n%s\nSaciedade: %d%%\nHidratação: %d%%\nDescanso: %d%%\nSaúde: %d%%\nPar: %s" % [u.name, "Criança" if u.child else "Adulto", u.target, int(u.food), int(u.water), int(u.rest), int(u.health), partner_name]
+			if u.cargo_amount > 0.001:
+				inspect_label.text += "\nCarga: %.1f %s" % [u.cargo_amount, Labor.NAMES[u.cargo_kind]]
+			job_picker.select(PREFERENCES.find(u.preference))
+			job_picker.disabled = u.child
 			break
 
 func mouse_ground() -> Vector3:
@@ -604,6 +621,7 @@ func _unhandled_input(event):
 			select_build(build_mode)
 		else:
 			selected = -1
+			selected_site = Labor.NONE
 			refresh_ui()
 	if event is InputEventMouseButton and event.pressed:
 		match event.button_index:
@@ -621,11 +639,14 @@ func _unhandled_input(event):
 				else:
 					var best = 2.0
 					selected = -1
+					selected_site = Labor.NONE
 					for u in units:
 						var d = p.distance_to(u.node.position)
 						if d < best:
 							selected = u.id
 							best = d
+					if selected == -1 and buildings.has(cell_of(p)):
+						selected_site = cell_of(p)
 					refresh_ui()
 
 func _process(delta):
@@ -652,10 +673,6 @@ func _process(delta):
 		cursor.material_override.albedo_color = Color(0.3, 1, 0.6, 0.4) if can_build(p, build_mode) else Color(1, 0.25, 0.2, 0.45)
 	if speed == 0:
 		return
-	walk_units(delta)
-	clock += delta * speed
-	while clock >= 1.0:
-		clock -= 1.0
-		simulate_hour()
+	advance_simulation(delta * speed)
 	var daylight = sin(float(hour % DAY) / DAY * TAU - PI * 0.5) * 0.5 + 0.5
 	sun.light_energy = lerpf(0.25, 1.2, daylight)
