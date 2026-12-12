@@ -1,4 +1,4 @@
-# Genesis Colony — protótipo 0.20
+# Genesis Colony — protótipo 0.21
 
 Nome provisório. Jogo offline de gerenciamento de uma colônia espacial em 3D. Projeto Godot 4.3+ (GDScript, renderizador Compatibility), pensado para PC. Não requer servidor ou dependências de terceiros.
 
@@ -200,3 +200,11 @@ Os 18 testes da versão 0.19 passaram (GitHub Actions 48995886014).
 - Animações diferenciadas para mineração manual e mecanizada, coleta, pesquisa, medicina, educação, recarga robótica e evacuação. A troca entre roupa civil e EVA usa os mesmos nomes de animação.
 - Nenhuma mudança na economia, nas rotas, na genética ou no formato de salvamento.
 - Teste activity_smoke cobre estados, duplicação, alternância, animação e reconstrução sem modificar a simulação. Testes da 0.20 e validação visual ainda pendentes. Ferramentas de mão com encaixe no esqueleto, animações exclusivas e efeitos atmosféricos mais complexos ficam para outra etapa.
+
+## 0.21 — Ferramentas e iluminação
+
+- Ferramentas low-poly procedurais distintas para mineração, cultivo, manutenção, pesquisa e medicina. As malhas são presas ao braço direito animado por BoneAttachment3D; offsets específicos do corpo civil e EVA. O encaixe precisa de validação visual com os GLB reais.
+- Lâmpadas nas construções, acesas à noite e em tempestades quando há energia; até oito luzes dinâmicas próximas da câmera, sem sombras extras.
+- Mecanismos auxiliares animados em mineradoras, extratores, geradores, oficinas e controle de rover, vinculados ao estado operacional existente. Não modificam os modelos importados.
+- O controle de efeitos visuais também desativa ferramentas, luzes e mecanismos. Não há alteração da economia, navegação, RNG ou esquema de salvamento.
+- Novo teste detail_visual_smoke: encaixe em esqueleto sintético, troca EVA, atividade, iluminação, ausência de efeitos no estado salvo e limpeza após recarregar. Os 19 testes da 0.20 passaram no GitHub Actions (48996241610); a 0.21 necessita validação de execução e gráfica.

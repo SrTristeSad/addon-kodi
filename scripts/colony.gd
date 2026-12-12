@@ -16,6 +16,7 @@ const Exploration = preload("res://scripts/exploration.gd")
 const Settlements = preload("res://scripts/settlements.gd")
 const RegionView = preload("res://scripts/region_view.gd")
 const VisualActivity = preload("res://scripts/visual_activity.gd")
+const DetailVisual = preload("res://scripts/detail_visual.gd")
 const CELL = 4.0
 const RADIUS = 12
 const DAY = 24
@@ -47,6 +48,7 @@ const BUILD = {
 var exploration = Exploration.new()
 var region_view = RegionView.new()
 var activity = VisualActivity.new()
+var detail_visual = DetailVisual.new()
 var settlements = Settlements.new()
 var defense = Defense.new()
 var habitat = Habitat.new()
@@ -120,6 +122,7 @@ const BUILD_GROUPS = {
 func _ready():
 	habitat.attach(self)
 	activity.attach(self)
+	detail_visual.attach(self)
 	robots.attach(self)
 	medicine.attach(self)
 	society.attach(self)
@@ -176,6 +179,7 @@ func reset_grid():
 	grid.update()
 	habitat.reset()
 	activity.reset()
+	detail_visual.reset()
 
 func set_obstacle(p: Vector2i, solid: bool):
 	grid.set_point_solid(p, solid)
@@ -441,6 +445,7 @@ func place_building(p: Vector2i, kind: String, initial: bool = false):
 	set_obstacle(p, true)
 	habitat.add_room(p)
 	activity.add_site(p)
+	detail_visual.add_site(p)
 	if DisplayServer.get_name() != "headless":
 		var sign = Label3D.new()
 		sign.text = data[0]
@@ -1153,6 +1158,7 @@ func _process(delta):
 		camera_pivot.rotation.y -= delta
 	region_view.update_rover(delta)
 	activity.update(delta * speed)
+	detail_visual.update(delta * speed)
 	cursor.visible = region_view.active == "" and build_mode != ""
 	if cursor.visible:
 		var p = cell_of(mouse_ground())
