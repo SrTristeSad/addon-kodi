@@ -2,7 +2,7 @@ extends RefCounted
 ## Local, versioned saves. Variant serialization preserves integer IDs and vectors.
 ## Only plain data is serialized; scene nodes and object deserialization are excluded.
 const MAGIC = 0x47435331
-const VERSION = 19
+const VERSION = 20
 const MAX_BYTES = 32 * 1024 * 1024
 const NUMBER = -1
 const PATHS = {"manual": "user://genesis_manual.gcs", "auto": "user://genesis_auto.gcs"}
@@ -128,7 +128,7 @@ func nonnegative(value: Dictionary) -> bool:
 	return true
 
 func upgrade_legacy(s):
-	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]:
+	if typeof(s) != TYPE_DICTIONARY or s.get("version", -1) not in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]:
 		return s
 	var migrated = s.duplicate(true)
 	if migrated.version == 1:
@@ -192,6 +192,10 @@ func upgrade_legacy(s):
 		migrated.ground_transport = {}
 	if not migrated.has("construction"):
 		migrated.construction = {}
+	if typeof(migrated.get("construction")) == TYPE_DICTIONARY:
+		for order in migrated.construction.values():
+			if typeof(order) == TYPE_DICTIONARY and not order.has("priority"):
+				order.priority = 1
 	migrated.version = VERSION
 	return migrated
 

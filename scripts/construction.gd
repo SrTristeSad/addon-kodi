@@ -3,6 +3,9 @@ extends RefCounted
 ## the site in batches; interrupted trips leave undelivered material in escrow.
 const TASKS = ["build_pickup", "build_deliver", "construct"]
 const BATCH = 12
+const PRIORITIES = ["Baixa", "Normal", "Alta"]
+const SITE_LIMIT = 2
+const TEAM_LIMIT = 4
 var colony
 var orders: Dictionary = {}
 var visuals: Dictionary = {}
@@ -34,7 +37,7 @@ func enqueue(p: Vector2i, kind: String) -> bool:
 		return false
 	colony.stocks.metal -= colony.BUILD[kind][1]
 	colony.technology.spend_build(kind)
-	orders[p] = {"kind": kind, "delivered": 0, "hours": 0}
+	orders[p] = {"kind": kind, "delivered": 0, "hours": 0, "priority": 1}
 	colony.set_obstacle(p, true)
 	add_visual(p)
 	colony.labor.on_construction(p)
@@ -71,34 +74,76 @@ func update_visual(p: Vector2i):
 	var frame = visuals[p].frame
 	frame.scale.y = maxf(0.08, fraction * 1.8)
 	frame.position.y = 0.12 + frame.scale.y * 0.5
-	visuals[p].label.text = "%s\n%d%%" % [colony.BUILD[order.kind][0], percent(p)]
+	visuals[p].label.text = "%s\n%d%% | %s" % [colony.BUILD[order.kind][0], percent(p), PRIORITIES[order.priority]]
 
 func percent(p: Vector2i) -> int:
 	var o = orders[p]
 	return roundi(40.0 * o.delivered / materials(o.kind) + 60.0 * o.hours / duration(o.kind))
 
+func team_capacity() -> int:
+	var adults = 0
+	for u in colony.units:
+		if not u.child and u.health > 0:
+			adults += 1
+	return mini(TEAM_LIMIT, maxi(1, floori(adults / 3.0))) if adults > 0 else 0
+
+func active_count(site: Vector2i = Vector2i(999, 999), except_id: int = -1, shipping_only: bool = false) -> int:
+	var count = 0
+	for u in colony.units:
+		if u.id == except_id or u.health <= 0 or u.task not in TASKS:
+			continue
+		if site != colony.labor.NONE and u.site != site:
+			continue
+		if shipping_only and u.task == "construct":
+			continue
+		count += 1
+	return count
+
+func set_priority(p: Vector2i, value: int) -> bool:
+	if not orders.has(p) or value < 0 or value >= PRIORITIES.size():
+		return false
+	orders[p].priority = value
+	update_visual(p)
+	colony.refresh_ui()
+	return true
+
 func describe(p: Vector2i) -> String:
 	var o = orders[p]
-	return "\nObra: %s\nMateriais entregues: %d / %d\nMontagem: %d / %d h\nProgresso: %d%%\nMateriais reservados na encomenda." % [colony.BUILD[o.kind][0], o.delivered, materials(o.kind), o.hours, duration(o.kind), percent(p)]
+	return "\nObra: %s\nPrioridade: %s\nEquipe: %d / %d\nMateriais entregues: %d / %d\nMontagem: %d / %d h\nProgresso: %d%%\nMateriais reservados na encomenda." % [colony.BUILD[o.kind][0], PRIORITIES[o.priority], active_count(p), SITE_LIMIT, o.delivered, materials(o.kind), o.hours, duration(o.kind), percent(p)]
 
 func request(u: Dictionary) -> bool:
 	if orders.is_empty() or u.child or u.get("robot", false) or u.health <= 0 or colony.environment.weather() != "clear":
 		return false
-	# Keep one active builder for the small starting population. No persistent lock.
-	for other in colony.units:
-		if other.id != u.id and other.health > 0 and other.task in TASKS:
-			return false
+	if active_count(colony.labor.NONE, u.id) >= team_capacity():
+		return false
+	var start = colony.cell_of(u.node.position)
+	var candidates = []
 	for p in orders:
 		var o = orders[p]
-		var access = colony.labor.access(p, colony.cell_of(u.node.position))
+		if active_count(p, u.id) >= SITE_LIMIT:
+			continue
+		var access = colony.labor.access(p, start)
 		if access.is_empty():
 			continue
-		if o.delivered >= materials(o.kind):
-			if colony.labor.route_to(u, "construct", "Montar: " + colony.BUILD[o.kind][0], access.dest, p):
+		var remaining = materials(o.kind) - o.delivered
+		# Each travelling builder reserves at most one batch. An interrupted
+		# task releases its reservation automatically; the escrow never moves.
+		if remaining > 0 and remaining <= active_count(p, u.id, true) * BATCH:
+			continue
+		candidates.append({"p": p, "dest": access.dest, "distance": access.distance, "priority": o.priority, "remaining": remaining})
+	candidates.sort_custom(func(a, b):
+		if a.priority != b.priority:
+			return a.priority > b.priority
+		if a.distance != b.distance:
+			return a.distance < b.distance
+		return a.p.x < b.p.x or (a.p.x == b.p.x and a.p.y < b.p.y))
+	for c in candidates:
+		if c.remaining <= 0:
+			if colony.labor.route_to(u, "construct", "Montar: " + colony.BUILD[orders[c.p].kind][0], c.dest, c.p):
 				return true
 		else:
 			var core = colony.labor.best_access("core", u)
-			if not core.is_empty() and colony.labor.route_to(u, "build_pickup", "Buscar materiais da obra", core.dest, p):
+			if not core.is_empty() and colony.labor.route_to(u, "build_pickup", "Buscar materiais da obra", core.dest, c.p):
 				return true
 	return false
 
@@ -137,9 +182,15 @@ func remove(p: Vector2i):
 		visuals[p].node.free()
 		visuals.erase(p)
 
+func release_workers(p: Vector2i):
+	for u in colony.units:
+		if u.task in TASKS and u.site == p:
+			colony.labor.idle(u)
+
 func finish(p: Vector2i):
 	var kind: String = orders[p].kind
 	remove(p)
+	release_workers(p)
 	# Existing immediate placement API is retained for initialization/restores.
 	# The order already paid, so no second charge is made.
 	colony.place_building(p, kind, true)
@@ -156,9 +207,7 @@ func cancel(p: Vector2i) -> bool:
 	colony.stocks.components += components(kind)
 	remove(p)
 	colony.set_obstacle(p, false)
-	for u in colony.units:
-		if u.task in TASKS and u.site == p:
-			colony.labor.choose(u)
+	release_workers(p)
 	colony.message("Obra cancelada. Materiais devolvidos.")
 	colony.refresh_ui()
 	return true
@@ -176,11 +225,11 @@ func valid_state(data: Dictionary, saved: Dictionary) -> bool:
 		if not colony.save_store.cell(p) or saved.landworks.roads.has(p):
 			return false
 		var o = data[p]
-		if not colony.save_store.shape(o, {"kind": TYPE_STRING, "delivered": TYPE_INT, "hours": TYPE_INT}):
+		if not colony.save_store.shape(o, {"kind": TYPE_STRING, "delivered": TYPE_INT, "hours": TYPE_INT, "priority": TYPE_INT}):
 			return false
 		if o.kind == "core" or not colony.BUILD.has(o.kind) or not colony.technology.unlocked(o.kind, saved.technology):
 			return false
-		if o.delivered < 0 or o.delivered > materials(o.kind) or o.hours < 0 or o.hours > duration(o.kind) or (o.hours > 0 and o.delivered != materials(o.kind)):
+		if o.priority < 0 or o.priority >= PRIORITIES.size() or o.delivered < 0 or o.delivered > materials(o.kind) or o.hours < 0 or o.hours > duration(o.kind) or (o.hours > 0 and o.delivered != materials(o.kind)):
 			return false
 	for v in saved.ground_transport.values():
 		if typeof(v) != TYPE_DICTIONARY or data.has(v.get("cell")):

@@ -54,6 +54,7 @@ var planet_terrain = PlanetTerrain.new()
 var landworks = Landworks.new()
 var construction = Construction.new()
 var cancel_order_button: Button
+var order_priority: OptionButton
 var ground_transport = GroundTransport.new()
 var land_buttons = {}
 var relief_enabled = true # Legacy saves retain their original flat playable terrain.
@@ -814,6 +815,12 @@ func setup_ui():
 	cancel_order_button.pressed.connect(func(): construction.cancel(selected_site))
 	cancel_order_button.hide()
 	details.add_child(cancel_order_button)
+	order_priority = OptionButton.new()
+	for priority in Construction.PRIORITIES:
+		order_priority.add_item("Prioridade: " + priority)
+	order_priority.item_selected.connect(func(index): construction.set_priority(selected_site, index))
+	order_priority.hide()
+	details.add_child(order_priority)
 	var management = sidebar_page("Gestão")
 	family_button = Button.new()
 	family_button.text = "Registro genealógico"
@@ -1074,7 +1081,7 @@ func refresh_ui():
 	status_label.text += "\n" + defense.status()
 	status_label.text += "\n" + trade.status()
 	status_label.text += "\n" + exploration.status()
-	status_label.text += "\nObras pendentes: %d" % construction.orders.size()
+	status_label.text += "\nObras: %d | Construtores: %d/%d" % [construction.orders.size(), construction.active_count(), construction.team_capacity()]
 	status_label.text += "\nRovers terrestres: %d" % ground_transport.vehicles.size()
 	status_label.text += "\nCaminhos: %d | Terreno nivelado: %d" % [landworks.roads.size(), landworks.graded.size()]
 	status_label.text += "\nMoradores regionais: %d" % settlements.residents.size()
@@ -1082,9 +1089,11 @@ func refresh_ui():
 	if stocks.metal < BUILD["mine"][1]:
 		status_label.text += "\n\nMetal baixo: mineração manual de emergência disponível."
 	cancel_order_button.visible = construction.orders.has(selected_site)
+	order_priority.visible = cancel_order_button.visible
 	inspect_label.text = "\nSelecione um colono, construção ou animal."
 	if construction.orders.has(selected_site):
 		inspect_label.text = construction.describe(selected_site)
+		order_priority.select(construction.orders[selected_site].priority)
 	job_picker.disabled = true
 	feed_button.visible = false
 	collect_button.visible = false

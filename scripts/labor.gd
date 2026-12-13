@@ -61,6 +61,7 @@ func route_to(u: Dictionary, task: String, label: String, dest: Vector2i, site: 
 	var route = colony.habitat.route(start, dest)
 	if route.is_empty():
 		return false
+	var had_build_cargo = u.task == "build_deliver"
 	colony.ground_transport.release(u)
 	u.path = Array(route)
 	if u.node.position.distance_to(colony.position_of(start)) < 0.05:
@@ -70,12 +71,15 @@ func route_to(u: Dictionary, task: String, label: String, dest: Vector2i, site: 
 	u.destination = dest
 	u.site = site
 	u.work_hours = 0
+	if had_build_cargo or task == "build_deliver":
+		sync_cargo(u)
 	return true
 
 func arrived(u: Dictionary) -> bool:
 	return u.destination != NONE and u.path.is_empty() and u.node.position.distance_to(colony.position_of(u.destination)) < 0.1
 
 func idle(u: Dictionary):
+	var had_build_cargo = u.task == "build_deliver"
 	colony.ground_transport.release(u)
 	u.path.clear()
 	u.task = "idle"
@@ -83,6 +87,8 @@ func idle(u: Dictionary):
 	u.site = NONE
 	u.destination = NONE
 	u.work_hours = 0
+	if had_build_cargo:
+		sync_cargo(u)
 
 func need(u: Dictionary, critical: bool, allow_rest: bool = true) -> bool:
 	var limit = 28.0 if critical else 56.0
@@ -107,7 +113,7 @@ func need(u: Dictionary, critical: bool, allow_rest: bool = true) -> bool:
 	return false
 
 func sync_cargo(u: Dictionary):
-	if u.cargo_amount > 0.001:
+	if u.cargo_amount > 0.001 or u.task == "build_deliver":
 		if not is_instance_valid(u.cargo_node):
 			var crate = colony.make_model("alien/Pickup_Crate.gltf", 0.48, Color("b9a176"))
 			crate.reparent(u.node, false)
